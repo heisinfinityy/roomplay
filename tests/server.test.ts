@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import { createApp } from "../server/app.ts";
 import type { Config } from "../server/config.ts";
 import { parseIceUrl } from "../server/stun.ts";
-import { positionAt, type RoomView, type ServerMessage } from "../shared/protocol.ts";
+import { positionAt, type ChatMessage, type RoomView, type ServerMessage } from "../shared/protocol.ts";
 
 const PASSCODE = "test-passcode";
 const dataDir = mkdtempSync(join(tmpdir(), "roomplay-"));
@@ -43,6 +43,7 @@ class Person {
   closed = 0;
   errors: string[] = [];
   signals: ServerMessage[] = [];
+  chat: ChatMessage[] = [];
 
   async call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const raw = body instanceof Uint8Array;
@@ -76,6 +77,7 @@ class Person {
       if (m.t === "room") this.view = m.room;
       if (m.t === "error") this.errors.push(m.message);
       if (m.t === "signal") this.signals.push(m);
+      if (m.t === "chat") this.chat.push(...m.messages);
     });
     await until(() => !!this.view);
   }
@@ -255,6 +257,46 @@ describe("who may do what", () => {
     for (const bad of ["{", "null", "[]", "5", '{"t":"seek","position":"x"}', '{"t":"signal","to":5}', '{"t":"nope"}']) host.ws.send(bad);
     host.send({ t: "status", inVoice: true, muted: false, buffering: false });
     await until(() => host.me().inVoice);
+  });
+});
+
+describe("chat", () => {
+  const texts = (p: Person) => p.chat.map((m) => m.text);
+  test("reaches everyone in the room and nobody else, and newcomers see what was said", async () => {
+    const [host, other] = [new Person(), new Person()];
+    await host.create();
+    await other.create();
+    const guest = await guestOf(host, "Tẹ́mi");
+    guest.send({ t: "chat", text: "  Ẹ kú alẹ́ 👩🏾‍⚕️ <b>hi</b>  " });
+    await until(() => host.chat.length === 1 && guest.chat.length === 1);
+    assert.deepEqual([host.chat[0]!.text, host.chat[0]!.name, host.chat[0]!.memberId], ["Ẹ kú alẹ́ 👩🏾‍⚕️ <b>hi</b>".normalize("NFC"), "Tẹ́mi".normalize("NFC"), guest.view.you]);
+    assert.equal((await guest.room("POST", "/leave")).status, 200);
+    const late = await guestOf(host, "Late");
+    await until(() => late.chat.length === 1);
+    assert.equal(late.chat[0]!.name, "Tẹ́mi".normalize("NFC"), "the name stays after they left");
+    await settle();
+    assert.equal(other.chat.length, 0);
+    await host.room("DELETE");
+    assert.equal(app.store.chat(host.roomId).length, 0, "messages go with the room");
+  });
+
+  test("empty, overlong and disguised messages, and floods, are held back", async () => {
+    const host = new Person();
+    await host.create();
+    for (const text of ["", "   ", "x".repeat(501), 5, null]) host.send({ t: "chat", text });
+    host.send({ t: "chat", text: "a\u202eb\nc" });
+    for (let i = 0; i < 12; i++) host.send({ t: "chat", text: `n${i}` });
+    await until(() => host.errors.length === 3);
+    assert.deepEqual(texts(host), ["a b c", ...Array.from({ length: 9 }, (_, i) => `n${i}`)]);
+  });
+
+  test("a room remembers its last 200 messages", async () => {
+    const host = new Person();
+    await host.create();
+    for (let i = 0; i < 230; i++) app.store.addChat(host.roomId, host.view.you, "Host", `m${i}`, i);
+    const guest = await guestOf(host);
+    await until(() => guest.chat.length > 0);
+    assert.deepEqual([guest.chat.length, guest.chat[0]!.text, guest.chat.at(-1)!.text], [200, "m30", "m229"]);
   });
 });
 

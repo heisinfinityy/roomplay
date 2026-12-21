@@ -99,6 +99,21 @@ input[type="range"]:disabled { cursor: default; }
 .scrub { flex: 1; }
 .volume { width: 5.5rem; }
 
+/* Film and chat */
+.watch { display: flex; flex-direction: column; gap: 0.75rem; }
+.room > .watch { padding-inline: 0; }
+.chat { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding-inline: 1rem; }
+.chat ol { flex: none; list-style: none; margin: 0; padding: 0; height: clamp(9.5rem, 22dvh, 16rem); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.4rem; }
+.chat ol > :first-child { margin-top: auto; }
+.chat li { overflow-wrap: anywhere; }
+.chat li strong { color: var(--velvet); }
+.chat li.mine strong { color: var(--lamp); }
+.chat .hint { margin-top: auto; }
+.chat form { display: flex; gap: 0.5rem; }
+.chat input { flex: 1; min-width: 0; min-height: 2.9rem; padding: 0 0.85rem; border: 2px solid var(--line); border-radius: 0.6rem; background: var(--wall-dim); }
+.bubble { position: absolute; left: 0.75rem; bottom: 0.75rem; max-width: min(28rem, calc(100% - 1.5rem)); padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgb(9 37 36 / 0.88); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; pointer-events: none; }
+.bubble strong { color: var(--velvet); }
+
 .panel { display: grid; gap: 0.7rem; padding-block: 1rem; background: var(--panel); border-radius: 0.8rem; }
 .panel p { max-width: 65ch; }
 .invite input { flex: 1 1 14rem; width: auto; }
@@ -119,6 +134,14 @@ input[type="range"]:disabled { cursor: default; }
   .room header { flex-wrap: nowrap; }
   .room header .button { padding-inline: 0.8rem; }
   .closing { flex: 1 1 0; min-width: 0; line-height: 1.2; }
+  /* The film stays in view while typing. */
+  .watch .stage { position: sticky; top: 0; z-index: 2; }
+}
+@media (min-width: 64rem) {
+  .watch { flex-direction: row; justify-content: center; }
+  .watch .stage { flex: 1 1 auto; margin-inline: 0; }
+  .chat { flex: 0 0 19rem; padding-inline: 0; }
+  .chat ol { flex: 1; height: 0; min-height: 9.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

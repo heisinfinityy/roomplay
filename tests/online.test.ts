@@ -198,7 +198,9 @@ test("after a restart everyone comes back to the same room, paused where the fil
   host.ws.send(JSON.stringify({ t: "delegate", memberId: host.view.members[1]!.id }));
   host.ws.send(JSON.stringify({ t: "seek", position: 100 }));
   host.ws.send(JSON.stringify({ t: "play" }));
+  host.ws.send(JSON.stringify({ t: "chat", text: "back in a minute" }));
   await until(() => host.view.playback.playing);
+  await until(() => app.store.chat(host.roomId).length === 1);
   clockShift += 60_000;
   await app.close();
   clockShift += 20 * 60_000; // Asleep for twenty minutes
@@ -208,6 +210,7 @@ test("after a restart everyone comes back to the same room, paused where the fil
   assert.equal(host.view.playback.playing, false);
   assert.ok(Math.abs(host.view.playback.position - 160) < 1.5, `position ${host.view.playback.position}`);
   assert.equal(host.view.delegateId, guest.view.you);
+  assert.deepEqual(app.store.chat(host.roomId).map((m) => m.text), ["back in a minute"]);
   assert.equal((await guest.room("GET", `/video/${videoId}`)).status, 302);
   await host.room("DELETE");
 });

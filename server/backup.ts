@@ -4,6 +4,7 @@ import type { Snapshot, Store } from "./store.ts";
 
 const KEY = "state/rooms.json";
 const WAIT_MS = 3_000;
+const CHAT_WAIT_MS = 30_000;
 const RETRY_MS = 15_000;
 /** While a film plays, its position is saved this often. */
 const PLAYING_MS = 120_000;
@@ -14,6 +15,7 @@ const PLAYING_MS = 120_000;
  */
 export class Backup {
   private timer: NodeJS.Timeout | null = null;
+  private due = 0;
   private saving: Promise<void> = Promise.resolve();
   private savedAt = 0;
   /** Until the old rooms are loaded, saving would replace them with nothing. */
@@ -42,12 +44,16 @@ export class Backup {
       this.store.load(saved);
     }
     this.restored = true;
-    this.store.onChange = () => this.schedule(WAIT_MS);
+    this.store.onChange = (kind) => this.schedule(kind === "chat" ? CHAT_WAIT_MS : WAIT_MS);
   }
 
-  /** Several changes close together become one save. */
+  /** Several changes close together become one save, at the earliest time any of them asked for. */
   private schedule(wait: number) {
-    this.timer ??= setTimeout(() => void this.save(), wait);
+    const due = Date.now() + wait;
+    if (this.timer && this.due <= due) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.due = due;
+    this.timer = setTimeout(() => void this.save(), wait);
   }
   private save() {
     if (this.timer) clearTimeout(this.timer);

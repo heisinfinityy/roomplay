@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { CHAT_KEPT, type ChatMessage } from "../shared/protocol.ts";
 
 export interface RoomRow {
   id: string;
@@ -34,6 +35,16 @@ export interface Snapshot {
   rooms: RoomRow[];
   members: MemberRow[];
   videos: VideoRow[];
+  /** Missing in copies saved before version 0.3. */
+  chat?: ChatRow[];
+}
+interface ChatRow {
+  id: number;
+  room_id: string;
+  member_id: string;
+  name: string;
+  text: string;
+  at: number;
 }
 
 const SCHEMA = `
@@ -51,12 +62,17 @@ CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY, room_id TEXT NOT NULL UNIQUE REFERENCES rooms(id) ON DELETE CASCADE,
   name TEXT NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0,
   duration REAL NOT NULL, mime TEXT, ready INTEGER NOT NULL DEFAULT 0, upload_id TEXT NOT NULL DEFAULT ''
-) STRICT;`;
+) STRICT;
+CREATE TABLE IF NOT EXISTS chat (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  member_id TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS chat_by_room ON chat(room_id);`;
 
 /** Room records in SQLite: a file in the data folder, or only in memory when there is no lasting disk. */
 export class Store {
-  /** Called after every change. */
-  onChange: () => void = () => {};
+  /** Called after every change. Chat can wait a little longer to be saved than the rest. */
+  onChange: (kind?: "chat") => void = () => {};
   private db: DatabaseSync;
 
   constructor(dataDir: string | null) {
@@ -113,6 +129,16 @@ export class Store {
   deleteMember = (id: string) => this.run("DELETE FROM members WHERE id = ?", id);
   touchMember = (id: string, now: number) => this.run("UPDATE members SET last_seen = ? WHERE id = ?", now, id);
 
+  // Chat
+  chat = (roomId: string) =>
+    this.all<ChatMessage>("SELECT id, member_id AS memberId, name, text, at FROM chat WHERE room_id = ? ORDER BY id", roomId);
+  addChat(roomId: string, memberId: string, name: string, text: string, at: number): ChatMessage {
+    const { lastInsertRowid } = this.db.prepare("INSERT INTO chat (room_id, member_id, name, text, at) VALUES (?,?,?,?,?)").run(roomId, memberId, name, text, at);
+    this.db.prepare("DELETE FROM chat WHERE room_id = ? AND id NOT IN (SELECT id FROM chat WHERE room_id = ? ORDER BY id DESC LIMIT ?)").run(roomId, roomId, CHAT_KEPT);
+    this.onChange("chat");
+    return { id: Number(lastInsertRowid), memberId, name, text, at };
+  }
+
   // Videos
   video = (roomId: string) => this.get<VideoRow>("SELECT * FROM videos WHERE room_id = ?", roomId);
   addVideo(v: { id: string; roomId: string; name: string; size: number; duration: number; mime: string; uploadId: string }) {
@@ -125,8 +151,8 @@ export class Store {
   videos = () => this.all<VideoRow>("SELECT * FROM videos");
 
   // The whole content, for hosts that don't keep their disk
-  dump = (): Snapshot => ({ rooms: this.all("SELECT * FROM rooms"), members: this.all("SELECT * FROM members"), videos: this.videos() });
-  load({ rooms, members, videos }: Snapshot) {
+  dump = (): Snapshot => ({ rooms: this.all("SELECT * FROM rooms"), members: this.all("SELECT * FROM members"), videos: this.videos(), chat: this.all("SELECT * FROM chat") });
+  load({ rooms, members, videos, chat }: Snapshot) {
     const fill = (table: string, rows: object[]) => {
       for (const row of rows) {
         const names = Object.keys(row).filter((n) => /^[a-z_]+$/.test(n));
@@ -136,5 +162,6 @@ export class Store {
     fill("rooms", rooms);
     fill("members", members);
     fill("videos", videos);
+    fill("chat", chat ?? []);
   }
 }

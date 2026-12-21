@@ -18,9 +18,11 @@ interface Props {
   connection: RoomConnection;
   canControl: boolean;
   onBuffering: (buffering: boolean) => void;
+  /** A new chat message to show over the film for a moment. */
+  bubble: { name: string; text: string } | null;
 }
 
-export function Player({ room, video, connection, canControl, onBuffering }: Props) {
+export function Player({ room, video, connection, canControl, onBuffering, bubble }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const element = useRef<HTMLVideoElement>(null);
   const sync = useRef<VideoSync | null>(null);
@@ -111,6 +113,7 @@ export function Player({ room, video, connection, canControl, onBuffering }: Pro
         ) : loading ? (
           <p className="overlay soft">Loading…</p>
         ) : null}
+        {bubble && <p className="bubble"><strong>{bubble.name}</strong> {bubble.text}</p>}
       </div>
 
       <div className="controls">

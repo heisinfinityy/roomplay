@@ -1,8 +1,10 @@
-import { CLOSE, type ClientMessage, type RoomView, type ServerMessage, type Signal } from "../../shared/protocol.ts";
+import { CLOSE, type ChatMessage, type ClientMessage, type RoomView, type ServerMessage, type Signal } from "../../shared/protocol.ts";
 import { api, ApiError } from "./api.ts";
 
 interface Handlers {
   onRoom(room: RoomView): void;
+  /** `fresh` is false for the messages remembered from before this connection. */
+  onChat(messages: ChatMessage[], fresh: boolean): void;
   onSignal(from: string, signal: Signal): void;
   onError(message: string): void;
   onConnected(connected: boolean): void;
@@ -39,8 +41,11 @@ export class RoomConnection {
     return best ? performance.now() + best.offset : Date.now();
   }
 
-  send(message: ClientMessage) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
+  /** False if there is no connection right now. */
+  send(message: ClientMessage): boolean {
+    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(message));
+    return true;
   }
 
   close() {
@@ -57,7 +62,8 @@ export class RoomConnection {
     this.timers.forEach(clearTimeout);
     this.timers = [];
     this.samples = [];
-    const ping = () => this.send({ t: "ping", sent: performance.now() });
+    let remembered = false;
+    const ping = () => void this.send({ t: "ping", sent: performance.now() });
 
     ws.onopen = () => {
       this.attempts = 0;
@@ -72,7 +78,10 @@ export class RoomConnection {
         const trip = received - m.sent;
         this.samples = [...this.samples.slice(-59), { trip, offset: m.now + trip / 2 - received }];
       } else if (m.t === "room") this.on.onRoom(m.room);
-      else if (m.t === "signal") this.on.onSignal(m.from, m.signal);
+      else if (m.t === "chat") {
+        this.on.onChat(m.messages, remembered);
+        remembered = true;
+      } else if (m.t === "signal") this.on.onSignal(m.from, m.signal);
       else this.on.onError(m.message);
     };
     ws.onclose = (event) => {

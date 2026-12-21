@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { MAX_NAME_LENGTH } from "../shared/protocol.ts";
+import { MAX_CHAT_LENGTH, MAX_NAME_LENGTH } from "../shared/protocol.ts";
 
 export const newToken = (bytes = 24) => randomBytes(bytes).toString("base64url");
 export const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -37,6 +37,13 @@ export function cleanName(raw: unknown): string | null {
   // Control and direction-changing characters could disguise one name as another.
   const name = raw.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim();
   return name && [...name].length <= MAX_NAME_LENGTH ? name : null;
+}
+
+export function cleanChat(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  // Invisible direction marks could make a message read differently from what was typed. Joiners stay: emoji need them.
+  const text = raw.normalize("NFC").replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
+  return text && [...text].length <= MAX_CHAT_LENGTH ? text : null;
 }
 
 /** Counts events per key in a sliding window. Enough for one small server; it resets on restart. */

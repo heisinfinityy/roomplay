@@ -201,6 +201,13 @@ export class Rooms {
     open.set(memberId, { socket, inVoice: false, muted: false, buffering: false });
     this.store.touchMember(memberId, this.now());
     this.broadcast(roomId);
+    this.sendTo(roomId, memberId, { t: "chat", messages: this.store.chat(roomId) });
+  }
+
+  /** Passes a message to everyone in the room, the sender included. */
+  chat(roomId: string, member: MemberRow, text: string) {
+    const message = this.store.addChat(roomId, member.id, member.name, text, this.now());
+    for (const id of this.connections.get(roomId)?.keys() ?? []) this.sendTo(roomId, id, { t: "chat", messages: [message] });
   }
 
   disconnect(roomId: string, memberId: string, socket: WebSocket) {

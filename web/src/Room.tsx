@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RoomView } from "../../shared/protocol.ts";
+import { CHAT_KEPT, type ChatMessage, type RoomView } from "../../shared/protocol.ts";
 import { api, keepAwake, readDuration, uploadVideo } from "./api.ts";
+import { Chat } from "./Chat.tsx";
 import { RoomConnection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
 import { Player } from "./Player.tsx";
@@ -25,6 +26,9 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   const [talking, setTalking] = useState<Set<string>>(new Set());
   const [unreachable, setUnreachable] = useState<Set<string>>(new Set());
   const [voiceVolume, setVoiceVolume] = useState(1);
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [bubble, setBubble] = useState<ChatMessage | null>(null);
+  const chatVisible = useRef(false);
   const [now, setNow] = useState(Date.now());
   const [, redraw] = useState(0);
 
@@ -32,6 +36,7 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   const voice = useRef<Voice | null>(null);
   const buffering = useRef(false);
   const uploading = useRef<AbortController | null>(null);
+  const me = useRef("");
   const picker = useRef<HTMLInputElement>(null);
 
   const report = useCallback(() => {
@@ -44,7 +49,15 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
       onRoom(next) {
         voice.current ??= new Voice(next.you, (to, signal) => link.send({ t: "signal", to, signal }));
         voice.current.sync(next.members);
+        me.current = next.you;
         setRoom(next);
+      },
+      onChat(messages, fresh) {
+        // After reconnecting, the whole list comes again and replaces the old one.
+        setChat((old) => (fresh ? [...old, ...messages].slice(-CHAT_KEPT) : messages));
+        const last = messages.at(-1);
+        const unseen = document.fullscreenElement || !chatVisible.current;
+        if (fresh && last && last.memberId !== me.current && unseen) setBubble(last);
       },
       onSignal: (from, signal) => voice.current?.receive(from, signal),
       onError: setNotice,
@@ -83,6 +96,12 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     const timer = setTimeout(() => setNotice(""), 7_000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!bubble) return;
+    const timer = setTimeout(() => setBubble(null), 6_000);
+    return () => clearTimeout(timer);
+  }, [bubble]);
 
   useEffect(() => {
     if (!upload) return;
@@ -196,50 +215,32 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
         </section>
       )}
 
-      {video?.ready ? (
-        <Player key={video.id} room={room} video={video} connection={connection.current} canControl={canControl} onBuffering={(b) => { buffering.current = b; report(); }} />
-      ) : (
-        <div className="stage">
-          <div className="screen blank">
-            {upload || video ? (
-              <div className="progress">
-                <p>{upload ? `Uploading ${upload.name}` : `${video!.name} is being uploaded`}</p>
-                <progress max={1} value={upload?.share ?? video!.received / video!.size} />
-                <p>{Math.floor((upload?.share ?? video!.received / video!.size) * 100)}%{upload && ". Keep this page open and on screen."}</p>
-                {canControl && <button className="button quiet" onClick={() => void cancelUpload()}>Cancel upload</button>}
-              </div>
-            ) : canControl ? (
-              <div className="progress">
-                <p>Choose a video from this device. MP4 (H.264) plays everywhere.</p>
-                <button className="button" onClick={() => picker.current?.click()}>Upload video</button>
-              </div>
-            ) : (
-              <p>Waiting for the host to upload a video.</p>
-            )}
+      <div className="watch">
+        {video?.ready ? (
+          <Player key={video.id} room={room} video={video} connection={connection.current} canControl={canControl} onBuffering={(b) => { buffering.current = b; report(); }} bubble={bubble} />
+        ) : (
+          <div className="stage">
+            <div className="screen blank">
+              {upload || video ? (
+                <div className="progress">
+                  <p>{upload ? `Uploading ${upload.name}` : `${video!.name} is being uploaded`}</p>
+                  <progress max={1} value={upload?.share ?? video!.received / video!.size} />
+                  <p>{Math.floor((upload?.share ?? video!.received / video!.size) * 100)}%{upload && ". Keep this page open and on screen."}</p>
+                  {canControl && <button className="button quiet" onClick={() => void cancelUpload()}>Cancel upload</button>}
+                </div>
+              ) : canControl ? (
+                <div className="progress">
+                  <p>Choose a video from this device. MP4 (H.264) plays everywhere.</p>
+                  <button className="button" onClick={() => picker.current?.click()}>Upload video</button>
+                </div>
+              ) : (
+                <p>Waiting for the host to upload a video.</p>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-
-      <Seats
-        seats={seats}
-        selected={selected}
-        onSelect={host ? (id) => setSelected(id === selected || id === room.you ? null : id) : undefined}
-        onInvite={host ? () => setInviting(true) : undefined}
-      />
-
-      {host && person && (
-        <section className="panel" aria-label={`Options for ${person.name}`}>
-          <p>{person.name}</p>
-          <div className="row">
-            <button className="button" onClick={() => { connection.current!.send({ t: "delegate", memberId: person.id === room.delegateId ? null : person.id }); setSelected(null); }}>
-              {person.id === room.delegateId ? "Take the remote back" : "Give the remote"}
-            </button>
-            <button className="button quiet" onClick={() => { if (confirm(`Remove ${person.name}? The invite link will change.`)) { connection.current!.send({ t: "remove", memberId: person.id }); setSelected(null); } }}>
-              Remove from room
-            </button>
-          </div>
-        </section>
-      )}
+        )}
+        <Chat messages={chat} you={room.you} onSend={(text) => connection.current!.send({ t: "chat", text })} onVisible={(v) => (chatVisible.current = v)} />
+      </div>
 
       <footer>
         {inVoice ? (
@@ -263,6 +264,27 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
         )}
         {canControl && video?.ready && <button className="button quiet push" onClick={() => picker.current?.click()}>Change video</button>}
       </footer>
+
+      <Seats
+        seats={seats}
+        selected={selected}
+        onSelect={host ? (id) => setSelected(id === selected || id === room.you ? null : id) : undefined}
+        onInvite={host ? () => setInviting(true) : undefined}
+      />
+
+      {host && person && (
+        <section className="panel" aria-label={`Options for ${person.name}`}>
+          <p>{person.name}</p>
+          <div className="row">
+            <button className="button" onClick={() => { connection.current!.send({ t: "delegate", memberId: person.id === room.delegateId ? null : person.id }); setSelected(null); }}>
+              {person.id === room.delegateId ? "Take the remote back" : "Give the remote"}
+            </button>
+            <button className="button quiet" onClick={() => { if (confirm(`Remove ${person.name}? The invite link will change.`)) { connection.current!.send({ t: "remove", memberId: person.id }); setSelected(null); } }}>
+              Remove from room
+            </button>
+          </div>
+        </section>
+      )}
 
       <input ref={picker} type="file" accept="video/mp4,video/webm,.mp4,.m4v,.webm,.mov" hidden onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ""; }} />
       <div className="notice" role="status">{!connected ? "Connection lost. Reconnecting…" : notice}</div>

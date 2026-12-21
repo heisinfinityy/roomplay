@@ -2,6 +2,9 @@
 
 export const MAX_MEMBERS = 10;
 export const MAX_NAME_LENGTH = 30;
+export const MAX_CHAT_LENGTH = 500;
+/** How many messages a room remembers. */
+export const CHAT_KEPT = 200;
 /** Size of one upload piece. Tunnels and proxies often reject request bodies near 100 MB. */
 export const CHUNK_BYTES = 8 * 1024 * 1024;
 /** How much of the start of a file is enough to recognise its type. */
@@ -49,6 +52,15 @@ export interface RoomView {
   publicUrl?: string;
 }
 
+export interface ChatMessage {
+  id: number;
+  memberId: string;
+  /** Kept with the message, because the person may have left since. */
+  name: string;
+  text: string;
+  at: number;
+}
+
 export interface Signal {
   description?: { type: "offer" | "answer"; sdp: string };
   candidate?: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null };
@@ -72,11 +84,14 @@ export type ClientMessage =
   | { t: "delegate"; memberId: string | null }
   | { t: "remove"; memberId: string }
   | { t: "status"; inVoice: boolean; muted: boolean; buffering: boolean }
+  | { t: "chat"; text: string }
   | { t: "signal"; to: string; signal: Signal };
 
 export type ServerMessage =
   | { t: "pong"; sent: number; now: number }
   | { t: "room"; room: RoomView }
+  /** All remembered messages after connecting, then each new one by itself. */
+  | { t: "chat"; messages: ChatMessage[] }
   | { t: "signal"; from: string; signal: Signal }
   | { t: "error"; message: string };
 

@@ -14,6 +14,8 @@ ROOMPLAY can run in two ways. `INFRASTRUCTURE_SETUP.md` has the steps for both.
 3. Tap **Upload video**. Keep the page on screen until it finishes.
 4. Tap **Talk with earphones**, then play. Without earphones, use **Talk on speaker**.
 
+There is a chat box under the film. Messages are deleted with the room.
+
 If something doesn't work, open `/check` on your ROOMPLAY address and run the setup check.
 
 ## Good to know

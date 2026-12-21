@@ -11,7 +11,7 @@ import type { Config } from "./config.ts";
 import { iceServers } from "./ice.ts";
 import { Problem } from "./problem.ts";
 import { Rooms } from "./rooms.ts";
-import { cleanName, cookieName, RateLimiter, readCookie, sameOrigin, sameSecret } from "./security.ts";
+import { cleanChat, cleanName, cookieName, RateLimiter, readCookie, sameOrigin, sameSecret } from "./security.ts";
 import { setupReport } from "./setup.ts";
 import { BucketStorage, DiskStorage } from "./storage.ts";
 import { Store } from "./store.ts";
@@ -34,6 +34,7 @@ export function createApp(config: Config) {
   const rooms = new Rooms(store, storage, config);
   const uploads = new Uploads(rooms, config);
   const passcodeTries = new RateLimiter(10, 10 * 60_000);
+  const chatPace = new RateLimiter(10, 10_000);
   const joinTries = new RateLimiter(30, 10 * 60_000);
 
   const app = express();
@@ -285,8 +286,15 @@ export function createApp(config: Config) {
       return;
     }
     const room = rooms.room(roomId);
-    if (!store.member(roomId, memberId)) return;
+    const member = store.member(roomId, memberId);
+    if (!member) return;
     switch (m.t) {
+      case "chat": {
+        const text = cleanChat(m.text);
+        if (!text) return;
+        if (!chatPace.allow(memberId, config.now())) throw new Problem(429, "You're sending messages too quickly. Wait a few seconds.");
+        return rooms.chat(roomId, member, text);
+      }
       case "play":
       case "pause":
         return rooms.control(room, memberId, m.t);
