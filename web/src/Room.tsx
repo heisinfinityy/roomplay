@@ -102,7 +102,10 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   }, [notice]);
 
   // The options appear below the seats, which may be out of view.
-  useEffect(() => options.current?.scrollIntoView({ block: "nearest" }), [selected]);
+  useEffect(() => {
+    // In braces on purpose: newer browsers return a promise here, and React would try to call it.
+    void options.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
 
   useEffect(() => {
     if (!inviting) return;
