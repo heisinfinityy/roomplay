@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type * as React from "react";
 import type { RoomView, VideoInfo } from "../../shared/protocol.ts";
 import type { RoomConnection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
@@ -33,6 +34,8 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
   const [loading, setLoading] = useState(false);
   const [volume, setVolume] = useState(1);
   const [silent, setSilent] = useState(false);
+  const [subtitlesOn, setSubtitlesOn] = useState(true);
+  const lastTap = useRef({ at: 0, side: 0 });
 
   const reportBuffering = useRef(onBuffering);
   reportBuffering.current = onBuffering;
@@ -67,6 +70,22 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
   const playing = room.playback.playing && !ended;
   const toggle = () => connection.send({ t: playing ? "pause" : "play" });
   const seek = (position: number) => connection.send({ t: "seek", position: Math.min(Math.max(0, position), video.duration) });
+  const skip = (seconds: number) => connection.send({ t: "skip", seconds });
+
+  const subtitles = video.subtitles;
+  useEffect(() => {
+    for (const track of element.current!.textTracks) track.mode = subtitlesOn ? "showing" : "disabled";
+  }, [subtitlesOn, subtitles?.id]);
+
+  /** Tapping the film twice, on its left or right side, goes back or forward. */
+  const tap = (e: React.PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const place = (e.clientX - box.left) / box.width;
+    const side = place < 0.35 ? -1 : place > 0.65 ? 1 : 0;
+    const again = side !== 0 && side === lastTap.current.side && e.timeStamp - lastTap.current.at < 350;
+    lastTap.current = { at: again ? 0 : e.timeStamp, side };
+    if (again && canControl) skip(10 * side);
+  };
   const fullscreen = () => {
     const v = element.current as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -80,8 +99,8 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
     if (e.key === "f") fullscreen();
     else if (!canControl) return;
     else if (e.key === " ") toggle();
-    else if (e.key === "ArrowLeft") seek(time - 10);
-    else if (e.key === "ArrowRight") seek(time + 10);
+    else if (e.key === "ArrowLeft") skip(-10);
+    else if (e.key === "ArrowRight") skip(10);
     else return;
     e.preventDefault();
   };
@@ -93,7 +112,7 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
 
   return (
     <div className="stage" ref={stage}>
-      <div className="screen">
+      <div className="screen" onPointerUp={tap}>
         <video
           key={video.id}
           ref={element}
@@ -103,7 +122,9 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
           preload="auto"
           onError={() => setBroken(true)}
           onLoadedMetadata={() => sync.current?.tick(true)}
-        />
+        >
+          {subtitles && <track key={subtitles.id} kind="subtitles" label={subtitles.name} src={`/api/rooms/${room.id}/subtitles/${subtitles.id}`} default />}
+        </video>
         {broken ? (
           <p className="overlay">This browser can’t play the video, or the video was removed. Try Chrome, or ask for an MP4 with H.264.</p>
         ) : blocked ? (
@@ -119,11 +140,11 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
       <div className="controls">
         {canControl && (
           <>
-            <button className="icon" onClick={() => seek(time - 10)} aria-label="Back 10 seconds"><Icon name="back" /></button>
+            <button className="icon skip" onClick={() => skip(-10)} aria-label="Back 10 seconds"><Icon name="back" label="10" /></button>
             <button className="icon main" onClick={toggle} aria-label={playing ? "Pause for everyone" : "Play for everyone"}>
               <Icon name={playing ? "pause" : "play"} />
             </button>
-            <button className="icon" onClick={() => seek(time + 10)} aria-label="Forward 10 seconds"><Icon name="forward" /></button>
+            <button className="icon skip" onClick={() => skip(10)} aria-label="Forward 10 seconds"><Icon name="forward" label="10" /></button>
           </>
         )}
         <span className="time">{clock(scrub ?? time)}</span>
@@ -159,6 +180,9 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
           aria-label="Film volume"
           onChange={(e) => { const next = Number(e.target.value); element.current!.volume = next; setVolume(next); }}
         />
+        {subtitles && (
+          <button className={subtitlesOn ? "icon on" : "icon"} onClick={() => setSubtitlesOn(!subtitlesOn)} aria-pressed={subtitlesOn} aria-label="Subtitles"><Icon name="subtitles" /></button>
+        )}
         <button className="icon" onClick={fullscreen} aria-label="Full screen"><Icon name="full" /></button>
       </div>
     </div>

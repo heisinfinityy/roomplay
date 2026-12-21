@@ -15,6 +15,7 @@ import { cleanChat, cleanName, cookieName, RateLimiter, readCookie, sameOrigin, 
 import { setupReport } from "./setup.ts";
 import { BucketStorage, DiskStorage } from "./storage.ts";
 import { Store } from "./store.ts";
+import { toVtt } from "./subtitles.ts";
 import { Uploads } from "./uploads.ts";
 
 const SWEEP_MS = 30_000;
@@ -194,6 +195,30 @@ export function createApp(config: Config) {
     res.json({ ok: true });
   });
 
+  api.post("/rooms/:roomId/subtitles", express.text({ limit: "3mb" }), async (req, res) => {
+    const { room, member } = who(req);
+    rooms.requireControl(room, member.id);
+    const vtt = typeof req.body === "string" ? toVtt(req.body) : null;
+    if (!vtt) throw new Problem(415, "No subtitles found in that file. Use an .srt or .vtt file. If you downloaded a .zip, open it first.");
+    const name = String(req.query.name ?? "").replace(/[\p{Cc}\p{Cf}]/gu, "").trim().slice(0, 200) || "Subtitles";
+    await rooms.setSubtitles(room, { name, vtt });
+    res.status(201).json({ ok: true });
+  });
+
+  api.delete("/rooms/:roomId/subtitles", async (req, res) => {
+    const { room, member } = who(req);
+    rooms.requireControl(room, member.id);
+    await rooms.setSubtitles(room, null);
+    res.json({ ok: true });
+  });
+
+  api.get("/rooms/:roomId/subtitles/:subtitlesId", async (req, res) => {
+    const { room } = who(req);
+    const id = store.video(room.id)?.subs_id;
+    if (!id || id !== req.params.subtitlesId) throw new Problem(404, "These subtitles are gone.");
+    res.set({ "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "private, max-age=3600" }).send(await storage.readSubtitles(id));
+  });
+
   api.get("/rooms/:roomId/video/:videoId", (req, res, next) => {
     const { room, member } = who(req);
     const video = store.video(room.id);
@@ -301,6 +326,9 @@ export function createApp(config: Config) {
         return rooms.control(room, memberId, m.t);
       case "seek":
         if (Number.isFinite(m.position)) rooms.control(room, memberId, "seek", m.position);
+        return;
+      case "skip":
+        if (Number.isFinite(m.seconds)) rooms.control(room, memberId, "skip", m.seconds);
         return;
       case "delegate":
         if (m.memberId === null || typeof m.memberId === "string") rooms.setDelegate(room, memberId, m.memberId);

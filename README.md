@@ -16,6 +16,10 @@ ROOMPLAY can run in two ways. `INFRASTRUCTURE_SETUP.md` has the steps for both.
 
 To install it as an app, open the address in Chrome and tap **Install as an app** (or **⋮**, then **Add to Home screen**). On an iPhone, use Safari's **Share**, then **Add to Home Screen**.
 
+**Skipping:** the arrows marked 10 go back or forward ten seconds for everyone. Tapping the film twice on its left or right side does the same.
+
+**Subtitles:** tap **Add subtitles** and choose an `.srt` or `.vtt` file. Everyone sees them, and each person can turn them off with the subtitles button under the film.
+
 There is a chat box under the film. Messages are deleted with the room.
 
 If something doesn't work, open `/check` on your ROOMPLAY address and run the setup check.

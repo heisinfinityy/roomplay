@@ -193,6 +193,7 @@ test("after a restart everyone comes back to the same room, paused where the fil
   const [host, guest] = [new Person(), new Person()];
   await host.create();
   const videoId = await upload(host, film(5000));
+  await realFetch(`${base}/api/rooms/${host.roomId}/subtitles`, { method: "POST", headers: { cookie: host.cookie, "content-type": "text/plain" }, body: "1\n00:00:01,000 --> 00:00:02,000\nhello" });
   guest.roomId = host.roomId;
   assert.equal((await guest.room("POST", "/join", { inviteKey: host.view.inviteKey, name: "Guest" })).status, 201);
   host.ws.send(JSON.stringify({ t: "delegate", memberId: host.view.members[1]!.id }));
@@ -210,9 +211,11 @@ test("after a restart everyone comes back to the same room, paused where the fil
   assert.equal(host.view.playback.playing, false);
   assert.ok(Math.abs(host.view.playback.position - 160) < 1.5, `position ${host.view.playback.position}`);
   assert.equal(host.view.delegateId, guest.view.you);
+  assert.match(await (await guest.room("GET", `/subtitles/${guest.view.video!.subtitles!.id}`)).text(), /hello/);
   assert.deepEqual(app.store.chat(host.roomId).map((m) => m.text), ["back in a minute"]);
   assert.equal((await guest.room("GET", `/video/${videoId}`)).status, 302);
   await host.room("DELETE");
+  assert.ok(![...bucket.objects.keys()].some((k) => k.endsWith(".vtt")), "subtitles are deleted with the room");
 });
 
 test("a film whose room expired during sleep is deleted at the next start, with anything left over", async () => {

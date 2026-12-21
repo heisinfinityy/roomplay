@@ -8,6 +8,7 @@ import { WebSocket } from "ws";
 import { createApp } from "../server/app.ts";
 import type { Config } from "../server/config.ts";
 import { parseIceUrl } from "../server/stun.ts";
+import { toVtt } from "../server/subtitles.ts";
 import { positionAt, type ChatMessage, type RoomView, type ServerMessage } from "../shared/protocol.ts";
 
 const PASSCODE = "test-passcode";
@@ -367,11 +368,66 @@ describe("playback", () => {
     await until(() => guest.view.playback.playing && guest.view.playback.position === 0, "play at the end starts again");
   });
 
+  test("quick skips add up, and stop at both ends", async () => {
+    const host = new Person();
+    await host.create();
+    await upload(host);
+    const guest = await guestOf(host);
+    host.send({ t: "seek", position: 30 });
+    for (let i = 0; i < 3; i++) host.send({ t: "skip", seconds: 10 });
+    await until(() => host.view.playback.position === 60);
+    host.send({ t: "skip", seconds: -10 });
+    await until(() => guest.view.playback.position === 50);
+    host.send({ t: "skip", seconds: -500 });
+    await until(() => guest.view.playback.position === 0);
+    guest.send({ t: "skip", seconds: 10 });
+    await until(() => guest.errors.length === 1);
+    assert.equal(host.view.playback.position, 0);
+  });
+
   test("position arithmetic", () => {
     assert.equal(positionAt({ playing: true, position: 5, at: 1000 }, 500, 60), 5);
     assert.equal(positionAt({ playing: true, position: 5, at: 1000 }, 3000, 60), 7);
     assert.equal(positionAt({ playing: false, position: 5, at: 1000 }, 9000, 60), 5);
     assert.equal(positionAt({ playing: true, position: 5, at: 0 }, 1e9, 60), 60);
+  });
+});
+
+describe("subtitles", () => {
+  const SRT = "\uFEFF1\r\n00:00:01,000 --> 00:00:04,500\r\n<i>Ẹ kú alẹ́</i> & <font color=red>welcome</font>\r\n{\\an8}line two\r\n\r\n2\r\n00:01:02,5 --> 00:01:03,000\r\n<script>x</script> 1 < 2\r\n3\r\n01:00:00,000 --> 01:00:01,000\r\nlast";
+  const send = (p: Person, text: string) => fetch(`${base}/api/rooms/${p.roomId}/subtitles?name=film.srt`, { method: "POST", headers: { cookie: p.cookie, "content-type": "text/plain;charset=utf-8" }, body: text });
+
+  test("SRT becomes clean WebVTT", () => {
+    assert.equal(toVtt(SRT), "WEBVTT\n\n00:00:01.000 --> 00:00:04.500\n<i>Ẹ kú alẹ́</i> &amp; welcome\nline two\n\n00:01:02.500 --> 00:01:03.000\nx 1 &lt; 2\n\n01:00:00.000 --> 01:00:01.000\nlast\n");
+    assert.equal(toVtt("WEBVTT\n\nintro\n00:01.000 --> 00:02.000 align:start\nhi\n"), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi\n");
+    for (const bad of ["", "hello", "PK\u0003\u0004", "00:00:05,000 --> 00:00:01,000\nbackwards"]) assert.equal(toVtt(bad), null);
+  });
+
+  test("added by the host, seen by members only, and gone with the film", async () => {
+    const host = new Person();
+    await host.create();
+    assert.equal((await send(host, SRT)).status, 409, "needs a video first");
+    await upload(host);
+    const guest = await guestOf(host);
+    assert.equal((await send(guest, SRT)).status, 403);
+    assert.equal((await send(host, "not subtitles")).status, 415);
+    assert.equal((await send(host, SRT)).status, 201);
+    await until(() => !!guest.view.video?.subtitles);
+    const { id, name } = guest.view.video!.subtitles!;
+    assert.equal(name, "film.srt");
+    const res = await guest.room("GET", `/subtitles/${id}`);
+    assert.match(res.headers.get("content-type")!, /^text\/vtt/);
+    assert.match(await res.text(), /Ẹ kú alẹ́/);
+    assert.equal((await fetch(`${base}/api/rooms/${host.roomId}/subtitles/${id}`)).status, 401);
+    await app.sweep();
+    assert.ok(readdirSync(videoDir).includes(`${id}.vtt`), "clean-up leaves subtitles in use alone");
+    assert.equal((await send(host, SRT)).status, 201);
+    assert.ok(!readdirSync(videoDir).includes(`${id}.vtt`), "replaced files are deleted");
+    await until(() => guest.view.video!.subtitles!.id !== id);
+    const second = guest.view.video!.subtitles!.id;
+    await upload(host);
+    await until(() => guest.view.video?.subtitles === null);
+    assert.ok(!readdirSync(videoDir).includes(`${second}.vtt`));
   });
 });
 

@@ -1,5 +1,5 @@
 import { createReadStream, accessSync, constants, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { rm, statfs, writeFile } from "node:fs/promises";
+import { readFile, rm, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CHUNK_BYTES } from "../shared/protocol.ts";
 import { Bucket, BucketError, type BucketConfig } from "./bucket.ts";
@@ -9,6 +9,8 @@ import type { VideoRow } from "./store.ts";
 /** Kept free so that a big video can't fill the disk completely. */
 const DISK_RESERVE = 300 * 1024 * 1024;
 const PREFIX = "videos/";
+/** The files a video needs: the film and, if there are any, its subtitles. */
+const subsFile = (id: string) => `${id}.vtt`;
 
 /** Films as files on this computer. */
 export class DiskStorage {
@@ -40,13 +42,17 @@ export class DiskStorage {
     for await (const chunk of createReadStream(this.path(id), { end: count - 1 })) chunks.push(chunk as Buffer);
     return Buffer.concat(chunks);
   }
+  saveSubtitles = (id: string, text: string) => writeFile(join(this.dir, subsFile(id)), text, { mode: 0o600 });
+  readSubtitles = (id: string) => readFile(join(this.dir, subsFile(id)), "utf8");
+  removeSubtitles = (id: string) => rm(join(this.dir, subsFile(id)), { force: true }).catch(() => {});
+
   /** If the file is still open, the next sweep removes it. */
   async remove(video: Pick<VideoRow, "id">) {
     await rm(this.path(video.id), { force: true }).catch(() => {});
   }
   /** Deletes files that no room refers to. */
   async sweep(videos: VideoRow[]) {
-    const known = new Set(videos.map((v) => `${v.id}.video`));
+    const known = new Set(videos.flatMap((v) => [`${v.id}.video`, subsFile(v.subs_id)]));
     for (const file of readdirSync(this.dir)) {
       if (known.has(file)) continue;
       try {
@@ -89,6 +95,18 @@ export class BucketStorage {
   partLink = (video: VideoRow, part: number) => this.bucket.partLink(this.key(video.id), video.upload_id, part);
   viewLink = (id: string, seconds: number) => this.bucket.link("GET", this.key(id), Math.max(60, seconds));
 
+  saveSubtitles = (id: string, text: string) => this.bucket.put(this.key(subsFile(id)), text, "text/vtt; charset=utf-8");
+  async readSubtitles(id: string) {
+    const text = await this.bucket.read(this.key(subsFile(id)));
+    if (text === null) throw new Problem(404, "These subtitles are gone.");
+    return text;
+  }
+  removeSubtitles = (id: string) =>
+    this.bucket.remove(this.key(subsFile(id))).catch((error: Error) => {
+      console.error(error.message);
+      this.needsSweep = true;
+    });
+
   /** Joins the parts into one film. If some are missing, says how far the upload really got. */
   async complete(video: VideoRow) {
     const parts = await this.bucket.parts(this.key(video.id), video.upload_id).catch((error) => {
@@ -119,7 +137,7 @@ export class BucketStorage {
   }
   async sweep(videos: VideoRow[]) {
     if (!this.needsSweep) return;
-    const known = new Set(videos.map((v) => this.key(v.id)));
+    const known = new Set(videos.flatMap((v) => [this.key(v.id), this.key(subsFile(v.subs_id))]));
     const uploads = new Set(videos.map((v) => v.upload_id));
     for (const key of await this.bucket.list(PREFIX)) if (!known.has(key)) await this.bucket.remove(key);
     for (const key of await this.bucket.list("check/")) await this.bucket.remove(key);

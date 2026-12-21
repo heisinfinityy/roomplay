@@ -9,13 +9,16 @@ const PATHS = {
   mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11h2a4 4 0 0 0 8 0h2a6 6 0 0 1-5 5.900V20h-2v-3.100A6 6 0 0 1 6 11z",
   micOff:
     "M4.300 3 21 19.700 19.700 21l-4.100-4.100A6 6 0 0 1 13 17.900V21h-2v-3.100A6 6 0 0 1 6 12h2a4 4 0 0 0 6 3.400l-1.500-1.500A3 3 0 0 1 9 11v-.700L3 4.300zM12 3a3 3 0 0 1 3 3v4.500L9.200 4.900A3 3 0 0 1 12 3zM16 12h2a6 6 0 0 1-.500 2.300L16 12.800z",
+  subtitles: "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm1 6.500v2h4v-2zm6 0v2h8v-2zM5 15v2h8v-2zm10 0v2h4v-2z",
   plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
 };
 
-export function Icon({ name }: { name: keyof typeof PATHS }) {
+/** `label` is written inside the icon. */
+export function Icon({ name, label }: { name: keyof typeof PATHS; label?: string }) {
   return (
     <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
       <path d={PATHS[name]} />
+      {label && <text x="12" y="16.200" textAnchor="middle" fontSize="7.500" fontWeight="800">{label}</text>}
     </svg>
   );
 }

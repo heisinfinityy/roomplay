@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_KEPT, type ChatMessage, type RoomView } from "../../shared/protocol.ts";
-import { api, keepAwake, readDuration, uploadVideo } from "./api.ts";
+import { api, keepAwake, readDuration, sendSubtitles, uploadVideo } from "./api.ts";
 import { Chat } from "./Chat.tsx";
 import { RoomConnection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
@@ -38,6 +38,7 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   const uploading = useRef<AbortController | null>(null);
   const me = useRef("");
   const picker = useRef<HTMLInputElement>(null);
+  const subtitlePicker = useRef<HTMLInputElement>(null);
 
   const report = useCallback(() => {
     const v = voice.current;
@@ -171,6 +172,19 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     await api("DELETE", `/rooms/${roomId}/video`).catch((error) => setNotice(messageOf(error)));
   }
 
+  async function addSubtitles(file: File | undefined) {
+    if (!file) return;
+    try {
+      await sendSubtitles(roomId, file);
+      setNotice("Subtitles added for everyone.");
+    } catch (error) {
+      setNotice(messageOf(error));
+    }
+  }
+  async function removeSubtitles() {
+    await api("DELETE", `/rooms/${roomId}/subtitles`).catch((error) => setNotice(messageOf(error)));
+  }
+
   async function copyInvite() {
     try {
       await navigator.clipboard.writeText(inviteLink);
@@ -262,7 +276,16 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
             <button className="button quiet" onClick={() => void joinVoice(false)}>Talk on speaker</button>
           </>
         )}
-        {canControl && video?.ready && <button className="button quiet push" onClick={() => picker.current?.click()}>Change video</button>}
+        {canControl && video?.ready && (
+          <span className="files">
+            {video.subtitles ? (
+              <button className="button quiet" onClick={() => void removeSubtitles()}>Remove subtitles</button>
+            ) : (
+              <button className="button quiet" onClick={() => subtitlePicker.current?.click()}>Add subtitles</button>
+            )}
+            <button className="button quiet" onClick={() => picker.current?.click()}>Change video</button>
+          </span>
+        )}
       </footer>
 
       <Seats
@@ -287,6 +310,8 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
       )}
 
       <input ref={picker} type="file" accept="video/mp4,video/webm,.mp4,.m4v,.webm,.mov" hidden onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ""; }} />
+      {/* No file filter: many phones don't know .srt and would grey it out. */}
+      <input ref={subtitlePicker} type="file" hidden aria-label="Subtitles file" onChange={(e) => { void addSubtitles(e.target.files?.[0]); e.target.value = ""; }} />
       <div className="notice" role="status">{!connected ? "Connection lost. Reconnecting…" : notice}</div>
     </main>
   );

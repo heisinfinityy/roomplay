@@ -80,7 +80,10 @@ button.chair:hover .cushion { background: #f8bdca; }
 .closing { margin-right: auto; font-size: 0.9rem; color: #c3dbd5; }
 .stage { width: 100%; max-width: min(72rem, calc((100dvh - 20.5rem) * 16 / 9)); min-width: min(100%, 30rem); margin-inline: auto; display: flex; flex-direction: column; background: #000; }
 .screen { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.screen { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.screen video::cue { font-family: "Bricolage Grotesque Variable", system-ui, sans-serif; font-size: clamp(0.95rem, 1.9vw, 1.6rem); line-height: 1.3; color: #fff; background: rgb(0 0 0 / 0.65); }
+.stage:fullscreen video::cue { font-size: clamp(1.15rem, 5vh, 2.8rem); }
 .screen.blank { display: grid; place-items: center; padding: 1.25rem; text-align: center; }
 .progress { display: grid; justify-items: center; gap: 0.8rem; max-width: 100%; }
 .progress p { overflow-wrap: anywhere; }
@@ -94,6 +97,8 @@ button.overlay { cursor: pointer; }
 .controls { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.75rem; }
 .icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0.6rem; background: none; cursor: pointer; }
 .icon:hover { background: #ffffff1f; }
+.icon.on { color: var(--lamp); }
+.icon.skip svg { width: 2.15rem; height: 2.15rem; }
 .icon.main { background: var(--velvet); color: var(--ink); }
 .time { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 input[type="range"] { accent-color: var(--velvet); min-width: 0; height: 2.75rem; cursor: pointer; }
@@ -113,7 +118,7 @@ input[type="range"]:disabled { cursor: default; }
 .chat .hint { margin-top: auto; }
 .chat form { display: flex; gap: 0.5rem; }
 .chat input { flex: 1; min-width: 0; min-height: 2.9rem; padding: 0 0.85rem; border: 2px solid var(--line); border-radius: 0.6rem; background: var(--wall-dim); }
-.bubble { position: absolute; left: 0.75rem; bottom: 0.75rem; max-width: min(28rem, calc(100% - 1.5rem)); padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgb(9 37 36 / 0.88); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; pointer-events: none; }
+.bubble { position: absolute; left: 0.75rem; top: 0.75rem; max-width: min(28rem, calc(100% - 1.5rem)); padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgb(9 37 36 / 0.88); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; pointer-events: none; }
 .bubble strong { color: var(--velvet); }
 
 .panel { display: grid; gap: 0.7rem; padding-block: 1rem; background: var(--panel); border-radius: 0.8rem; }
@@ -121,7 +126,8 @@ input[type="range"]:disabled { cursor: default; }
 .invite input { flex: 1 1 14rem; width: auto; }
 .voice-volume { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
 .voice-volume input { width: 6.5rem; }
-.push { margin-left: auto; }
+.files { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+@media (min-width: 48rem) { .files { margin-left: auto; } }
 .notice { position: fixed; z-index: 5; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom)); translate: -50% 0; width: max-content; max-width: calc(100vw - 2rem); padding: 0.7rem 1rem; border-radius: 0.6rem; background: var(--lamp); color: var(--ink); font-weight: 600; }
 .notice:empty { display: none; }
 
@@ -129,7 +135,9 @@ input[type="range"]:disabled { cursor: default; }
   .seats { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 }
 @media (max-width: 47.99rem) {
-  .controls { flex-wrap: wrap; justify-content: center; }
+  .controls { flex-wrap: wrap; justify-content: center; gap: 0.1rem; padding-inline: 0.5rem; }
+  .controls .icon { width: 2.6rem; }
+  .controls .icon.main { margin-inline: 0.25rem; }
   .scrub { order: -1; flex: 1 1 100%; height: 2rem; }
   .volume { display: none; }
   .scrub + .time::before { content: "/ "; }

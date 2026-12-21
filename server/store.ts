@@ -30,6 +30,9 @@ export interface VideoRow {
   ready: number;
   /** The bucket's name for an upload in parts. Empty when films are kept on disk. */
   upload_id: string;
+  /** Empty when there are no subtitles. */
+  subs_id: string;
+  subs_name: string;
 }
 export interface Snapshot {
   rooms: RoomRow[];
@@ -61,7 +64,8 @@ CREATE INDEX IF NOT EXISTS members_by_room ON members(room_id);
 CREATE TABLE IF NOT EXISTS videos (
   id TEXT PRIMARY KEY, room_id TEXT NOT NULL UNIQUE REFERENCES rooms(id) ON DELETE CASCADE,
   name TEXT NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL DEFAULT 0,
-  duration REAL NOT NULL, mime TEXT, ready INTEGER NOT NULL DEFAULT 0, upload_id TEXT NOT NULL DEFAULT ''
+  duration REAL NOT NULL, mime TEXT, ready INTEGER NOT NULL DEFAULT 0, upload_id TEXT NOT NULL DEFAULT '',
+  subs_id TEXT NOT NULL DEFAULT '', subs_name TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE TABLE IF NOT EXISTS chat (
   id INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
@@ -79,9 +83,10 @@ export class Store {
     this.db = new DatabaseSync(dataDir ? join(dataDir, "roomplay.db") : ":memory:");
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     this.db.exec(SCHEMA);
-    // Databases from version 0.1 lack this column.
-    if (!this.all<{ name: string }>("PRAGMA table_info(videos)").some((c) => c.name === "upload_id")) {
-      this.db.exec("ALTER TABLE videos ADD COLUMN upload_id TEXT NOT NULL DEFAULT ''");
+    // Databases from earlier versions lack these columns.
+    const present = this.all<{ name: string }>("PRAGMA table_info(videos)").map((c) => c.name);
+    for (const name of ["upload_id", "subs_id", "subs_name"]) {
+      if (!present.includes(name)) this.db.exec(`ALTER TABLE videos ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
     }
   }
 
@@ -146,6 +151,7 @@ export class Store {
   }
   setReceived = (id: string, received: number) => this.run("UPDATE videos SET received = ? WHERE id = ?", received, id);
   finishVideo = (id: string) => this.run("UPDATE videos SET ready = 1, received = size WHERE id = ?", id);
+  setSubtitles = (videoId: string, id: string, name: string) => this.run("UPDATE videos SET subs_id = ?, subs_name = ? WHERE id = ?", id, name, videoId);
   deleteVideo = (id: string) => this.run("DELETE FROM videos WHERE id = ?", id);
 
   videos = () => this.all<VideoRow>("SELECT * FROM videos");

@@ -34,6 +34,7 @@ export interface VideoInfo {
   received: number;
   duration: number;
   ready: boolean;
+  subtitles: { id: string; name: string } | null;
 }
 
 export interface RoomView {
@@ -81,6 +82,8 @@ export type ClientMessage =
   | { t: "play" }
   | { t: "pause" }
   | { t: "seek"; position: number }
+  /** Forward or back from wherever the film is now, so that quick taps add up. */
+  | { t: "skip"; seconds: number }
   | { t: "delegate"; memberId: string | null }
   | { t: "remove"; memberId: string }
   | { t: "status"; inVoice: boolean; muted: boolean; buffering: boolean }

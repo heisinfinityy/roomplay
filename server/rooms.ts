@@ -150,7 +150,7 @@ export class Rooms {
 
   private playback = (room: RoomRow): Playback => ({ playing: room.playing === 1, position: room.position, at: room.position_at });
 
-  control(room: RoomRow, byId: string, action: "play" | "pause" | "seek", seekTo = 0) {
+  control(room: RoomRow, byId: string, action: "play" | "pause" | "seek" | "skip", seconds = 0) {
     this.requireControl(room, byId);
     const video = this.store.video(room.id);
     if (!video?.ready) throw new Problem(409, "There is no video to play yet.");
@@ -162,7 +162,7 @@ export class Rooms {
       if (room.playing && current < video.duration) return;
       this.store.setPlayback(room.id, true, current >= video.duration - 0.5 ? 0 : current, now + START_DELAY_MS);
     } else {
-      const position = Math.min(Math.max(0, seekTo), video.duration);
+      const position = Math.min(Math.max(0, action === "skip" ? current + seconds : seconds), video.duration);
       this.store.setPlayback(room.id, room.playing === 1, position, now + (room.playing ? START_DELAY_MS : 0));
     }
     this.broadcast(room.id);
@@ -177,6 +177,24 @@ export class Rooms {
     this.store.setPlayback(roomId, false, 0, this.now());
     for (const member of this.store.members(roomId)) this.cutStreams(member.id);
     await this.storage.remove(video);
+    if (video.subs_id) await this.storage.removeSubtitles(video.subs_id);
+  }
+
+  /** Puts new subtitles on the current video, or takes them off with null. */
+  async setSubtitles(room: RoomRow, subtitles: { name: string; vtt: string } | null) {
+    const before = this.store.video(room.id);
+    if (!before) throw new Problem(409, "Upload the video first, then its subtitles.");
+    const id = subtitles ? newToken(9) : "";
+    if (subtitles) await this.storage.saveSubtitles(id, subtitles.vtt);
+    // The video may have been replaced while the file was being saved.
+    const now = this.store.video(room.id);
+    if (now?.id !== before.id) {
+      if (id) await this.storage.removeSubtitles(id);
+      throw new Problem(409, "The video changed. Add the subtitles again.");
+    }
+    this.store.setSubtitles(now.id, id, subtitles?.name ?? "");
+    this.broadcast(room.id);
+    if (now.subs_id) await this.storage.removeSubtitles(now.subs_id);
   }
 
   trackStream(memberId: string, res: ServerResponse) {
@@ -245,7 +263,8 @@ export class Rooms {
       expiresAt: room.expires_at,
       playback: this.playback(room),
       video: video
-        ? { id: video.id, name: video.name, size: video.size, received: video.received, duration: video.duration, ready: video.ready === 1 }
+        ? { id: video.id, name: video.name, size: video.size, received: video.received, duration: video.duration, ready: video.ready === 1,
+            subtitles: video.subs_id ? { id: video.subs_id, name: video.subs_name } : null }
         : null,
       members: this.store.members(roomId).map((m) => {
         const c = open.get(m.id);

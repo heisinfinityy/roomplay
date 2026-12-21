@@ -16,6 +16,7 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
     res = await fetch(`/api${path}`, {
       method,
       signal,
+      // A Blob brings its own type.
       headers: body === undefined || body instanceof Blob ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     });
@@ -109,6 +110,24 @@ export async function uploadVideo(roomId: string, file: File, duration: number, 
       signal.throwIfAborted();
     }
   }
+}
+
+/** Subtitle files come in several encodings. Reading one wrongly would turn letters such as ẹ or é into nonsense. */
+export function decodeText(bytes: ArrayBuffer): string {
+  const [a, b] = new Uint8Array(bytes);
+  if (a === 0xff && b === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (a === 0xfe && b === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+export async function sendSubtitles(roomId: string, file: File) {
+  if (file.size > 3_000_000) throw new Error("That file is too big to be subtitles. Use an .srt or .vtt file.");
+  const text = new Blob([decodeText(await file.arrayBuffer())], { type: "text/plain;charset=utf-8" });
+  await api("POST", `/rooms/${roomId}/subtitles?name=${encodeURIComponent(file.name)}`, text);
 }
 
 /** Keeps the phone's screen on: a phone that locks itself stops the upload. Returns a way to let go. */
