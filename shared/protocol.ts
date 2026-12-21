@@ -1,0 +1,91 @@
+/** Types and constants shared by the server and the web app. Nothing secret belongs here. */
+
+export const MAX_MEMBERS = 10;
+export const MAX_NAME_LENGTH = 30;
+/** Size of one upload piece. Tunnels and proxies often reject request bodies near 100 MB. */
+export const CHUNK_BYTES = 8 * 1024 * 1024;
+/** How much of the start of a file is enough to recognise its type. */
+export const HEAD_BYTES = 64;
+
+export interface Playback {
+  playing: boolean;
+  /** Position in seconds at the moment `at`. */
+  position: number;
+  /** Server clock (ms) at which `position` is true. Slightly in the future just after play or seek. */
+  at: number;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  online: boolean;
+  inVoice: boolean;
+  muted: boolean;
+  buffering: boolean;
+}
+
+export interface VideoInfo {
+  id: string;
+  name: string;
+  size: number;
+  received: number;
+  duration: number;
+  ready: boolean;
+}
+
+export interface RoomView {
+  id: string;
+  you: string;
+  hostId: string;
+  /** The one member, besides the host, who may control playback. */
+  delegateId: string | null;
+  expiresAt: number;
+  members: Member[];
+  video: VideoInfo | null;
+  playback: Playback;
+  /** Only ever sent to the host. */
+  inviteKey?: string;
+  /** The address guests should use, if the server knows it. Only sent to the host. */
+  publicUrl?: string;
+}
+
+export interface Signal {
+  description?: { type: "offer" | "answer"; sdp: string };
+  candidate?: { candidate: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null };
+  /** Sent by the answering side to ask the offering side for an ICE restart. */
+  restart?: true;
+}
+
+/** What the server reports for the setup check. The browser then tests the links from its own network. */
+export interface SetupReport {
+  storage: { online: boolean; ok: boolean; text: string };
+  links: { put: string; get: string; remove: string } | null;
+  relay: { ok: boolean; text: string };
+  iceServers: { urls: string | string[]; username?: string; credential?: string }[];
+}
+
+export type ClientMessage =
+  | { t: "ping"; sent: number }
+  | { t: "play" }
+  | { t: "pause" }
+  | { t: "seek"; position: number }
+  | { t: "delegate"; memberId: string | null }
+  | { t: "remove"; memberId: string }
+  | { t: "status"; inVoice: boolean; muted: boolean; buffering: boolean }
+  | { t: "signal"; to: string; signal: Signal };
+
+export type ServerMessage =
+  | { t: "pong"; sent: number; now: number }
+  | { t: "room"; room: RoomView }
+  | { t: "signal"; from: string; signal: Signal }
+  | { t: "error"; message: string };
+
+/** WebSocket close codes that mean "do not reconnect". */
+export const CLOSE = { replaced: 4001, removed: 4003, ended: 4004 } as const;
+
+/** Where the video should be right now, by the server clock. */
+export function positionAt(p: Playback, now: number, duration: number): number {
+  const elapsed = p.playing ? Math.max(0, now - p.at) / 1000 : 0;
+  const position = p.position + elapsed;
+  return duration > 0 ? Math.min(position, duration) : position;
+}

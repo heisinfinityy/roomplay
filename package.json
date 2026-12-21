@@ -1,0 +1,40 @@
+{
+  "name": "roomplay",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Private video watch room for 2 to 10 people",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning dist/server/index.js",
+    "share": "node --disable-warning=ExperimentalWarning dist/server/index.js --share",
+    "check:setup": "node --disable-warning=ExperimentalWarning dist/server/check.js",
+    "dev:server": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
+    "dev:web": "vite",
+    "typecheck": "npm run typecheck:web && npm run typecheck:server",
+    "typecheck:web": "tsc -p web/tsconfig.json",
+    "typecheck:server": "tsc -p server/tsconfig.json",
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "vite build",
+    "build:server": "vite build --config vite.server.config.ts",
+    "test": "node --test --test-timeout=60000 tests/*.test.ts",
+    "check": "npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "express": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "ws": "^8.23.4"
+  }
+}

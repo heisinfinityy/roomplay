@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from "react";
+import type { RoomView, VideoInfo } from "../../shared/protocol.ts";
+import type { RoomConnection } from "./connection.ts";
+import { Icon } from "./Icon.tsx";
+import { VideoSync } from "./sync.ts";
+
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds));
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  const m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
+interface Props {
+  room: RoomView;
+  video: VideoInfo;
+  connection: RoomConnection;
+  canControl: boolean;
+  onBuffering: (buffering: boolean) => void;
+}
+
+export function Player({ room, video, connection, canControl, onBuffering }: Props) {
+  const stage = useRef<HTMLDivElement>(null);
+  const element = useRef<HTMLVideoElement>(null);
+  const sync = useRef<VideoSync | null>(null);
+  const [time, setTime] = useState(0);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [silent, setSilent] = useState(false);
+
+  const reportBuffering = useRef(onBuffering);
+  reportBuffering.current = onBuffering;
+
+  useEffect(() => {
+    const v = element.current!;
+    const keeper = new VideoSync(v, video.duration, () => connection.serverNow(), setBlocked);
+    sync.current = keeper;
+    let since = 0;
+    let told = false;
+    const timer = setInterval(() => {
+      setTime(keeper.target());
+      const starved = !v.paused && !v.ended && v.readyState < 3;
+      since = starved ? since || Date.now() : 0;
+      const buffering = starved && Date.now() - since > 700;
+      if (buffering !== told) {
+        told = buffering;
+        setLoading(buffering);
+        reportBuffering.current(buffering);
+      }
+    }, 250);
+    return () => {
+      keeper.stop();
+      clearInterval(timer);
+      if (told) reportBuffering.current(false);
+    };
+  }, [connection, video.id, video.duration]);
+
+  useEffect(() => sync.current?.update(room.playback), [room.playback, video.id]);
+
+  const ended = time >= video.duration - 0.05;
+  const playing = room.playback.playing && !ended;
+  const toggle = () => connection.send({ t: playing ? "pause" : "play" });
+  const seek = (position: number) => connection.send({ t: "seek", position: Math.min(Math.max(0, position), video.duration) });
+  const fullscreen = () => {
+    const v = element.current as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (stage.current?.requestFullscreen) void stage.current.requestFullscreen();
+    else v.webkitEnterFullscreen?.(); // iPhone
+  };
+
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.("input, button, select, textarea, a")) return;
+    if (e.key === "f") fullscreen();
+    else if (!canControl) return;
+    else if (e.key === " ") toggle();
+    else if (e.key === "ArrowLeft") seek(time - 10);
+    else if (e.key === "ArrowRight") seek(time + 10);
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+
+  return (
+    <div className="stage" ref={stage}>
+      <div className="screen">
+        <video
+          key={video.id}
+          ref={element}
+          src={`/api/rooms/${room.id}/video/${video.id}`}
+          playsInline
+          disablePictureInPicture
+          preload="auto"
+          onError={() => setBroken(true)}
+          onLoadedMetadata={() => sync.current?.tick(true)}
+        />
+        {broken ? (
+          <p className="overlay">This browser can’t play the video, or the video was removed. Try Chrome, or ask for an MP4 with H.264.</p>
+        ) : blocked ? (
+          <button className="overlay" onClick={() => sync.current?.play()}>
+            <span className="button">Watch with sound</span>
+          </button>
+        ) : loading ? (
+          <p className="overlay soft">Loading…</p>
+        ) : null}
+      </div>
+
+      <div className="controls">
+        {canControl && (
+          <>
+            <button className="icon" onClick={() => seek(time - 10)} aria-label="Back 10 seconds"><Icon name="back" /></button>
+            <button className="icon main" onClick={toggle} aria-label={playing ? "Pause for everyone" : "Play for everyone"}>
+              <Icon name={playing ? "pause" : "play"} />
+            </button>
+            <button className="icon" onClick={() => seek(time + 10)} aria-label="Forward 10 seconds"><Icon name="forward" /></button>
+          </>
+        )}
+        <span className="time">{clock(scrub ?? time)}</span>
+        <input
+          className="scrub"
+          type="range"
+          min={0}
+          max={video.duration}
+          step={0.1}
+          value={scrub ?? time}
+          disabled={!canControl}
+          aria-label="Position in the video"
+          aria-valuetext={clock(scrub ?? time)}
+          onChange={(e) => setScrub(Number(e.target.value))}
+          onPointerUp={(e) => { seek(Number(e.currentTarget.value)); setScrub(null); }}
+          onKeyUp={(e) => { if (scrub !== null) { seek(Number(e.currentTarget.value)); setScrub(null); } }}
+        />
+        <span className="time">{clock(video.duration)}</span>
+        <button
+          className="icon"
+          aria-label={silent ? "Turn film sound on" : "Turn film sound off"}
+          onClick={() => { element.current!.muted = !silent; setSilent(!silent); }}
+        >
+          <Icon name={silent ? "silent" : "sound"} />
+        </button>
+        <input
+          className="volume"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={volume}
+          aria-label="Film volume"
+          onChange={(e) => { const next = Number(e.target.value); element.current!.volume = next; setVolume(next); }}
+        />
+        <button className="icon" onClick={fullscreen} aria-label="Full screen"><Icon name="full" /></button>
+      </div>
+    </div>
+  );
+}

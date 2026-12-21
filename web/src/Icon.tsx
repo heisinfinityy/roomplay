@@ -1,0 +1,21 @@
+const PATHS = {
+  play: "M7 4.5v15l12.5-7.5z",
+  pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z",
+  back: "M11 6V2.5L5.5 7 11 11.500V8a5.500 5.500 0 1 1-5.500 5.500H3.500A7.500 7.500 0 1 0 11 6z",
+  forward: "M13 6V2.500L18.500 7 13 11.500V8a5.500 5.500 0 1 0 5.500 5.500h2A7.500 7.500 0 1 1 13 6z",
+  sound: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM14.500 8.500v7a4 4 0 0 0 0-7z",
+  silent: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM15 9l5.500 6-1.300 1.200L13.700 10.200zM19.200 7.800 20.500 9 15 15l-1.300-1.200z",
+  full: "M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z",
+  mic: "M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11h2a4 4 0 0 0 8 0h2a6 6 0 0 1-5 5.900V20h-2v-3.100A6 6 0 0 1 6 11z",
+  micOff:
+    "M4.300 3 21 19.700 19.700 21l-4.100-4.100A6 6 0 0 1 13 17.900V21h-2v-3.100A6 6 0 0 1 6 12h2a4 4 0 0 0 6 3.400l-1.500-1.500A3 3 0 0 1 9 11v-.700L3 4.300zM12 3a3 3 0 0 1 3 3v4.500L9.200 4.900A3 3 0 0 1 12 3zM16 12h2a6 6 0 0 1-.500 2.300L16 12.800z",
+  plus: "M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
+};
+
+export function Icon({ name }: { name: keyof typeof PATHS }) {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
