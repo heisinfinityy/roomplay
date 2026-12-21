@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.heisinfinity.roomplay",
+      "sha256_cert_fingerprints": ["5C:E4:DA:0D:62:D0:EA:71:6B:28:00:A4:B0:D0:69:96:7C:E0:CE:07:29:AE:01:5A:57:B8:06:E7:FD:C8:C1:C3"]
+    }
+  }
+]

@@ -219,7 +219,8 @@ export function createApp(config: Config) {
 
   const web = webDir();
   app.use("/assets", express.static(join(web, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }));
-  app.use(express.static(web, { index: false }));
+  // Only the built web app is in this folder. Its one dot-folder, .well-known, tells Android that the app belongs to this site.
+  app.use(express.static(web, { index: false, dotfiles: "allow" }));
   app.get(["/", "/check", "/r/:roomId"], (_req, res) => res.set("Cache-Control", "no-cache").sendFile("index.html", { root: web, cacheControl: false }));
 
   app.use((error: Error & { status?: number }, req: Request, res: Response, _next: NextFunction) => {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="roomplay_name">ROOMPLAY</string>
+    <color name="wall">#113C3B</color>
+    <string name="asset_statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://roomplay-eab4.onrender.com\"}}]</string>
+</resources>
