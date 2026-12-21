@@ -6,13 +6,14 @@ import { RoomConnection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
 import { Player } from "./Player.tsx";
 import { Seats, type Seat } from "./Seats.tsx";
+import { useVisibleHeight } from "./viewport.ts";
 import { Voice } from "./voice.ts";
 
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
 function timeLeft(ms: number) {
   const minutes = Math.max(0, Math.ceil(ms / 60_000));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}\u00a0h ${minutes % 60}\u00a0min` : `${minutes}\u00a0min`;
 }
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Try again.");
 
@@ -37,6 +38,8 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   const buffering = useRef(false);
   const uploading = useRef<AbortController | null>(null);
   const me = useRef("");
+  const options = useRef<HTMLElement>(null);
+  useVisibleHeight();
   const picker = useRef<HTMLInputElement>(null);
   const subtitlePicker = useRef<HTMLInputElement>(null);
 
@@ -97,6 +100,16 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     const timer = setTimeout(() => setNotice(""), 7_000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  // The options appear below the seats, which may be out of view.
+  useEffect(() => options.current?.scrollIntoView({ block: "nearest" }), [selected]);
+
+  useEffect(() => {
+    if (!inviting) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setInviting(false); };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [inviting]);
 
   useEffect(() => {
     if (!bubble) return;
@@ -189,6 +202,7 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     try {
       await navigator.clipboard.writeText(inviteLink);
       setNotice("Invite link copied.");
+      setInviting(false);
     } catch {
       setNotice("Copying is blocked here. Select the link and copy it.");
     }
@@ -210,26 +224,29 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
         <span className="closing">Closes in {timeLeft(room.expiresAt - now)}</span>
         {host && <button className="button" onClick={() => setInviting(!inviting)} aria-expanded={inviting}>Invite</button>}
         <button className="button quiet" onClick={() => void finish()}>{host ? "End room" : "Leave"}</button>
+        {inviting && host && (
+          <section className="panel invite" aria-label="Invite">
+            <button className="icon close" onClick={() => setInviting(false)} aria-label="Close"><Icon name="close" /></button>
+            {LOCAL && !room.publicUrl ? (
+              <p>This link only works on this computer. To invite others, close ROOMPLAY and start it with SHARE-WINDOWS.bat. Your room will still be here.</p>
+            ) : (
+              <p>Anyone with this link can take a seat. Removing someone changes the link.</p>
+            )}
+            <div className="row">
+              <input readOnly value={inviteLink} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+              <button className="button" onClick={() => void copyInvite()}>Copy link</button>
+              {!!navigator.share && (
+                <button className="button quiet" onClick={() => void navigator.share({ title: "Watch with me on ROOMPLAY", url: inviteLink }).then(() => setInviting(false), () => {})}>Share</button>
+              )}
+            </div>
+          </section>
+        )}
       </header>
 
-      {inviting && host && (
-        <section className="panel invite" aria-label="Invite">
-          {LOCAL && !room.publicUrl ? (
-            <p>This link only works on this computer. To invite others, close ROOMPLAY and start it with SHARE-WINDOWS.bat. Your room will still be here.</p>
-          ) : (
-            <p>Anyone with this link can take a seat. Removing someone changes the link.</p>
-          )}
-          <div className="row">
-            <input readOnly value={inviteLink} onFocus={(e) => e.target.select()} aria-label="Invite link" />
-            <button className="button" onClick={() => void copyInvite()}>Copy link</button>
-            {!!navigator.share && (
-              <button className="button quiet" onClick={() => void navigator.share({ title: "Watch with me on ROOMPLAY", url: inviteLink }).catch(() => {})}>Share</button>
-            )}
-          </div>
-        </section>
-      )}
+      {/* Catches a tap outside the invite box, so that it closes the box and presses nothing else. */}
+      {inviting && <div className="backdrop" onClick={() => setInviting(false)} />}
 
-      <div className="watch">
+      <div className="film">
         {video?.ready ? (
           <Player key={video.id} room={room} video={video} connection={connection.current} canControl={canControl} onBuffering={(b) => { buffering.current = b; report(); }} bubble={bubble} />
         ) : (
@@ -253,61 +270,64 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
             </div>
           </div>
         )}
-        <Chat messages={chat} you={room.you} onSend={(text) => connection.current!.send({ t: "chat", text })} onVisible={(v) => (chatVisible.current = v)} />
       </div>
 
-      <footer>
-        {inVoice ? (
-          <>
-            {!voice.current!.listenOnly && (
-              <button className="button" onClick={() => changeVoice((v) => v.setMuted(!v.muted))}>
-                <Icon name={voice.current!.muted ? "micOff" : "mic"} /> {voice.current!.muted ? "Unmute" : "Mute"}
+      <div className="side">
+        <Chat messages={chat} you={room.you} onSend={(text) => connection.current!.send({ t: "chat", text })} onVisible={(v) => (chatVisible.current = v)} />
+
+        <footer>
+          {inVoice ? (
+            <>
+              {!voice.current!.listenOnly && (
+                <button className="button" onClick={() => changeVoice((v) => v.setMuted(!v.muted))}>
+                  <Icon name={voice.current!.muted ? "micOff" : "mic"} /> {voice.current!.muted ? "Unmute" : "Mute"}
+                </button>
+              )}
+              <button className="button quiet" onClick={() => changeVoice((v) => v.leave())}>Leave voice</button>
+              <label className="voice-volume">
+                Voices
+                <input type="range" min={0} max={1} step={0.05} value={voiceVolume} onChange={(e) => { const next = Number(e.target.value); setVoiceVolume(next); voice.current!.setVolume(next); }} />
+              </label>
+            </>
+          ) : (
+            <>
+              <button className="button" onClick={() => void joinVoice(true)}><Icon name="mic" /> Talk with earphones</button>
+              <button className="button quiet" onClick={() => void joinVoice(false)}>Talk on speaker</button>
+            </>
+          )}
+          {canControl && video?.ready && (
+            <span className="files">
+              {video.subtitles ? (
+                <button className="button quiet" onClick={() => void removeSubtitles()}>Remove subtitles</button>
+              ) : (
+                <button className="button quiet" onClick={() => subtitlePicker.current?.click()}>Add subtitles</button>
+              )}
+              <button className="button quiet" onClick={() => picker.current?.click()}>Change video</button>
+            </span>
+          )}
+        </footer>
+
+        <Seats
+          seats={seats}
+          selected={selected}
+          onSelect={host ? (id) => setSelected(id === selected || id === room.you ? null : id) : undefined}
+          onInvite={host ? () => setInviting(true) : undefined}
+        />
+
+        {host && person && (
+          <section className="panel" ref={options} aria-label={`Options for ${person.name}`}>
+            <p>{person.name}</p>
+            <div className="row">
+              <button className="button" onClick={() => { connection.current!.send({ t: "delegate", memberId: person.id === room.delegateId ? null : person.id }); setSelected(null); }}>
+                {person.id === room.delegateId ? "Take the remote back" : "Give the remote"}
               </button>
-            )}
-            <button className="button quiet" onClick={() => changeVoice((v) => v.leave())}>Leave voice</button>
-            <label className="voice-volume">
-              Voices
-              <input type="range" min={0} max={1} step={0.05} value={voiceVolume} onChange={(e) => { const next = Number(e.target.value); setVoiceVolume(next); voice.current!.setVolume(next); }} />
-            </label>
-          </>
-        ) : (
-          <>
-            <button className="button" onClick={() => void joinVoice(true)}><Icon name="mic" /> Talk with earphones</button>
-            <button className="button quiet" onClick={() => void joinVoice(false)}>Talk on speaker</button>
-          </>
+              <button className="button quiet" onClick={() => { if (confirm(`Remove ${person.name}? The invite link will change.`)) { connection.current!.send({ t: "remove", memberId: person.id }); setSelected(null); } }}>
+                Remove from room
+              </button>
+            </div>
+          </section>
         )}
-        {canControl && video?.ready && (
-          <span className="files">
-            {video.subtitles ? (
-              <button className="button quiet" onClick={() => void removeSubtitles()}>Remove subtitles</button>
-            ) : (
-              <button className="button quiet" onClick={() => subtitlePicker.current?.click()}>Add subtitles</button>
-            )}
-            <button className="button quiet" onClick={() => picker.current?.click()}>Change video</button>
-          </span>
-        )}
-      </footer>
-
-      <Seats
-        seats={seats}
-        selected={selected}
-        onSelect={host ? (id) => setSelected(id === selected || id === room.you ? null : id) : undefined}
-        onInvite={host ? () => setInviting(true) : undefined}
-      />
-
-      {host && person && (
-        <section className="panel" aria-label={`Options for ${person.name}`}>
-          <p>{person.name}</p>
-          <div className="row">
-            <button className="button" onClick={() => { connection.current!.send({ t: "delegate", memberId: person.id === room.delegateId ? null : person.id }); setSelected(null); }}>
-              {person.id === room.delegateId ? "Take the remote back" : "Give the remote"}
-            </button>
-            <button className="button quiet" onClick={() => { if (confirm(`Remove ${person.name}? The invite link will change.`)) { connection.current!.send({ t: "remove", memberId: person.id }); setSelected(null); } }}>
-              Remove from room
-            </button>
-          </div>
-        </section>
-      )}
+      </div>
 
       <input ref={picker} type="file" accept="video/mp4,video/webm,.mp4,.m4v,.webm,.mov" hidden onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ""; }} />
       {/* No file filter: many phones don't know .srt and would grey it out. */}

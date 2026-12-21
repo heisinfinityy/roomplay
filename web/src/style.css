@@ -73,12 +73,15 @@ button.chair:hover .cushion { background: #f8bdca; }
 .note { font-size: 0.8rem; color: #c3dbd5; }
 
 /* Room */
-.room { min-height: 100dvh; padding: 0.75rem clamp(0rem, 2vw, 2rem) 5rem; display: flex; flex-direction: column; gap: 1.1rem; background: var(--wall); transition: background-color 1.2s; }
+/* The room fills the screen and never moves. Only .side scrolls, so the film always stays where it is. */
+.room { position: fixed; inset: 0 0 auto; height: var(--view, 100dvh); overflow: hidden; display: flex; flex-direction: column; background: var(--wall); transition: background-color 1.2s; }
 .room.dimmed { background: var(--wall-dim); }
-.room > :not(.stage, .notice, input) { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: 1rem; }
+.room header { position: relative; z-index: 4; flex: none; padding: 0.6rem max(1rem, env(safe-area-inset-right)) 0.6rem max(1rem, env(safe-area-inset-left)); }
+.film { flex: none; display: flex; justify-content: center; background: #000; }
+.side { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1.1rem; padding: 0.8rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); }
 .room header, .room footer, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .closing { margin-right: auto; font-size: 0.9rem; color: #c3dbd5; }
-.stage { width: 100%; max-width: min(72rem, calc((100dvh - 20.5rem) * 16 / 9)); min-width: min(100%, 30rem); margin-inline: auto; display: flex; flex-direction: column; background: #000; }
+.stage { width: 100%; max-width: calc(var(--view, 100dvh) * 0.5 * 16 / 9); display: flex; flex-direction: column; background: #000; }
 .screen { position: relative; aspect-ratio: 16 / 9; background: #000; }
 .screen { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -106,10 +109,8 @@ input[type="range"]:disabled { cursor: default; }
 .scrub { flex: 1; }
 .volume { width: 5.5rem; }
 
-/* Film and chat */
-.watch { display: flex; flex-direction: column; gap: 0.75rem; }
-.room > .watch { padding-inline: 0; }
-.chat { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; padding-inline: 1rem; }
+/* Chat */
+.chat { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
 .chat ol { flex: none; list-style: none; margin: 0; padding: 0; height: clamp(9.5rem, 22dvh, 16rem); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.4rem; }
 .chat ol > :first-child { margin-top: auto; }
 .chat li { overflow-wrap: anywhere; }
@@ -121,8 +122,13 @@ input[type="range"]:disabled { cursor: default; }
 .bubble { position: absolute; left: 0.75rem; top: 0.75rem; max-width: min(28rem, calc(100% - 1.5rem)); padding: 0.5rem 0.8rem; border-radius: 0.6rem; background: rgb(9 37 36 / 0.88); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; pointer-events: none; }
 .bubble strong { color: var(--velvet); }
 
-.panel { display: grid; gap: 0.7rem; padding-block: 1rem; background: var(--panel); border-radius: 0.8rem; }
+.panel { display: grid; gap: 0.7rem; padding: 1rem; background: var(--panel); border-radius: 0.8rem; }
 .panel p { max-width: 65ch; }
+/* Floats over the film instead of pushing it down. */
+.invite { position: absolute; top: 100%; right: 0.75rem; left: 0.75rem; max-width: 34rem; margin-left: auto; box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 0.55); }
+.backdrop { position: absolute; z-index: 3; inset: 0; }
+.invite p { padding-right: 2.5rem; }
+.invite .close { position: absolute; top: 0.35rem; right: 0.35rem; }
 .invite input { flex: 1 1 14rem; width: auto; }
 .voice-volume { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; }
 .voice-volume input { width: 6.5rem; }
@@ -144,15 +150,30 @@ input[type="range"]:disabled { cursor: default; }
   .room header { flex-wrap: nowrap; }
   .room header .button { padding-inline: 0.8rem; }
   .closing { flex: 1 1 0; min-width: 0; line-height: 1.2; }
-  /* The film stays in view while typing. */
-  .watch .stage { position: sticky; top: 0; z-index: 2; }
 }
-@media (min-width: 64rem) {
-  .watch { flex-direction: row; justify-content: center; }
-  .watch .stage { flex: 1 1 auto; margin-inline: 0; }
-  .chat { flex: 0 0 19rem; padding-inline: 0; }
-  .chat ol { flex: 1; height: 0; min-height: 9.5rem; }
+/* Wide screens, and phones held sideways: film on the left, everything else on the right. */
+@media (min-width: 64rem), (orientation: landscape) and (min-width: 35rem) and (max-height: 36rem) {
+  .room { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) clamp(16rem, 28vw, 23rem); }
+  .room header { grid-column: 1 / -1; }
+  .film { container-type: size; align-items: center; }
+  .stage { max-width: calc((100cqh - 4rem) * 16 / 9); }
+  .chat { flex: 1 0 auto; }
+  .chat ol { flex: 1 1 0px; height: auto; min-height: 9.5rem; }
+  .seats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .files { margin-left: 0; }
 }
+@media (orientation: landscape) and (min-width: 35rem) and (max-height: 36rem) {
+  .room header { padding-block: 0.3rem; }
+  .controls { flex-wrap: nowrap; }
+  .scrub { order: 0; flex: 1; height: 2.75rem; }
+  .volume { display: none; }
+}
+/* While typing on a phone there is room for the film, the messages and the text box only. */
+:root[data-keyboard] .room header, :root[data-keyboard] .controls { display: none; }
+:root[data-keyboard] .notice { top: 0.6rem; bottom: auto; }
+:root[data-keyboard] .side { padding-block: 0.5rem; }
+:root[data-keyboard] .chat { flex: 0 0 100%; }
+:root[data-keyboard] .chat ol { flex: 1 1 0px; height: auto; min-height: 4.5rem; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

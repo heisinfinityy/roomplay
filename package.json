@@ -1,6 +1,6 @@
 {
   "name": "roomplay",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Private video watch room for 2 to 10 people",
   "type": "module",
