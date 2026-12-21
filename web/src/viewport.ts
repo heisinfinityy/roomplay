@@ -20,7 +20,9 @@ export function useVisibleHeight() {
       }
       tallest = Math.max(tallest, view.height);
       page.style.setProperty("--view", `${view.height}px`);
-      page.toggleAttribute("data-keyboard", touch.matches && view.height < tallest * 0.75);
+      // Turning the phone changes the height too, so a keyboard counts only while a text box is in use.
+      const typing = !!document.activeElement?.matches("input:not([type=range]), textarea");
+      page.toggleAttribute("data-keyboard", touch.matches && typing && view.height < tallest * 0.75);
       // iPhones slide the page up to show the text box. Everything already fits, so slide it back.
       if (view.offsetTop > 0) window.scrollTo(0, 0);
     };

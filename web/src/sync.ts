@@ -66,6 +66,8 @@ export class VideoSync {
   tick(changed = false) {
     const { video, playback } = this;
     if (video.readyState < 1) return;
+    // Also after a slow load: the time for lining up starts when there is something to line up.
+    if (changed) this.settle();
     const target = this.target();
     const drift = video.currentTime - target;
     const atEnd = target >= this.duration - 0.05;

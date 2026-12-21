@@ -13,6 +13,11 @@ export function clock(seconds: number) {
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
 
+/** Only phones and tablets can turn their screen, and only in full screen. Elsewhere asking does nothing. */
+const orientation = screen.orientation as (ScreenOrientation & { lock?: (to: string) => Promise<void> }) | undefined;
+const canTurn = window.matchMedia("(pointer: coarse)").matches && !!orientation?.lock;
+const turnScreen = (to: "landscape" | "portrait") => void orientation?.lock?.(to).catch(() => {});
+
 interface Props {
   room: RoomView;
   video: VideoInfo;
@@ -35,6 +40,7 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
   const [volume, setVolume] = useState(1);
   const [silent, setSilent] = useState(false);
   const [subtitlesOn, setSubtitlesOn] = useState(true);
+  const [full, setFull] = useState(false);
   const lastTap = useRef({ at: 0, side: 0 });
 
   const reportBuffering = useRef(onBuffering);
@@ -89,9 +95,19 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
   const fullscreen = () => {
     const v = element.current as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
     if (document.fullscreenElement) void document.exitFullscreen();
-    else if (stage.current?.requestFullscreen) void stage.current.requestFullscreen();
-    else v.webkitEnterFullscreen?.(); // iPhone
+    else if (stage.current?.requestFullscreen) {
+      // Phones turn sideways for a wide film. One filmed upright fits better upright.
+      stage.current.requestFullscreen().then(() => v.videoWidth >= v.videoHeight && turnScreen("landscape"), () => {});
+    } else v.webkitEnterFullscreen?.(); // iPhone: its own player turns with the phone
   };
+  useEffect(() => {
+    const changed = () => {
+      setFull(!!document.fullscreenElement);
+      if (!document.fullscreenElement) orientation?.unlock?.();
+    };
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -182,6 +198,9 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
         />
         {subtitles && (
           <button className={subtitlesOn ? "icon on" : "icon"} onClick={() => setSubtitlesOn(!subtitlesOn)} aria-pressed={subtitlesOn} aria-label="Subtitles"><Icon name="subtitles" /></button>
+        )}
+        {full && canTurn && (
+          <button className="icon" onClick={() => turnScreen(orientation!.type.startsWith("landscape") ? "portrait" : "landscape")} aria-label="Turn the screen"><Icon name="turn" /></button>
         )}
         <button className="icon" onClick={fullscreen} aria-label="Full screen"><Icon name="full" /></button>
       </div>
