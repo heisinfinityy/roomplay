@@ -11,8 +11,47 @@ import { Seats } from "./Seats.tsx";
 const savedName = () => { try { return localStorage.getItem("name") ?? ""; } catch { return ""; } };
 const saveName = (name: string) => { try { localStorage.setItem("name", name); } catch { /* Private browsing. */ } };
 
+// An installed app has no address bar, so the home page must lead back to the room.
+const LAST_ROOM = "room";
+const rememberRoom = (id: string | null) => { try { if (id) localStorage.setItem(LAST_ROOM, id); else localStorage.removeItem(LAST_ROOM); } catch { /* Private browsing. */ } };
+const lastRoom = () => { try { return localStorage.getItem(LAST_ROOM); } catch { return null; } };
+
+/** Chrome's offer to install the page as an app. It arrives early and only once, so it is caught here and kept. */
+interface InstallOffer extends Event { prompt(): Promise<unknown> }
+let installOffer: InstallOffer | null = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installOffer = e as InstallOffer;
+  window.dispatchEvent(new Event("installable"));
+});
+
+function BackToRoom() {
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    const id = lastRoom();
+    if (!id || !/^[\w-]+$/.test(id)) return;
+    api("GET", `/rooms/${id}/me`).then(
+      () => setOpen(id),
+      (error: ApiError) => { if (error.status === 401 || error.status === 404) rememberRoom(null); },
+    );
+  }, []);
+  return open && <p className="back"><span>Your room is still open.</span><a className="button" href={`/r/${open}`}>Go back in</a></p>;
+}
+
+function InstallButton() {
+  const [offer, setOffer] = useState(installOffer);
+  useEffect(() => {
+    const show = () => setOffer(installOffer);
+    window.addEventListener("installable", show);
+    return () => window.removeEventListener("installable", show);
+  }, []);
+  if (!offer) return null;
+  // Each offer works once.
+  return <button type="button" className="button quiet" onClick={() => { void offer.prompt(); installOffer = null; setOffer(null); }}>Install as an app</button>;
+}
+
 /** A form beside the seat row; the name appears on its seat while it is typed. */
-function Entrance({ title, action, taken, submit, children }: { title: string; action: string; taken: number; submit: (name: string, form: FormData) => Promise<void>; children?: ReactNode }) {
+function Entrance({ title, action, taken, submit, children, top, bottom }: { top?: ReactNode; bottom?: ReactNode; title: string; action: string; taken: number; submit: (name: string, form: FormData) => Promise<void>; children?: ReactNode }) {
   const [name, setName] = useState(savedName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,6 +71,7 @@ function Entrance({ title, action, taken, submit, children }: { title: string; a
   return (
     <main className="page">
       <strong className="wordmark">ROOMPLAY</strong>
+      {top}
       <h1>{title}</h1>
       <Seats seats={[...others, { id: "you", name: name.trim() || "You", remote: taken === 0 }]} />
       <form onSubmit={(e) => void send(e)}>
@@ -40,6 +80,7 @@ function Entrance({ title, action, taken, submit, children }: { title: string; a
         <button className="button" disabled={busy}>{action}</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
+      {bottom}
     </main>
   );
 }
@@ -48,6 +89,8 @@ function Home() {
   return (
     <Entrance
       title="Open a room and watch together"
+      top={<BackToRoom />}
+      bottom={<InstallButton />}
       action="Open room"
       taken={0}
       submit={async (name, form) => {
@@ -83,8 +126,9 @@ function RoomPage({ roomId }: { roomId: string }) {
   }, [roomId, inviteKey]);
   useEffect(() => {
     // Once inside, the cookie is enough. The key shouldn't stay visible in the address bar.
+    if (stage === "inside") rememberRoom(roomId);
     if (stage === "inside" && location.hash) history.replaceState(null, "", location.pathname);
-  }, [stage]);
+  }, [stage, roomId]);
   const finish = useCallback((why: string) => setOver(why), []);
 
   if (over) {
