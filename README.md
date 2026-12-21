@@ -12,7 +12,7 @@ ROOMPLAY can run in two ways. `INFRASTRUCTURE_SETUP.md` has the steps for both.
 1. Open your ROOMPLAY address, enter your name and the host passcode, and open a room.
 2. Tap **Invite**, copy the link and send it.
 3. Tap **Upload video**. Keep the page on screen until it finishes.
-4. Tap **Join voice**, then play.
+4. Tap **Talk with earphones**, then play. Without earphones, use **Talk on speaker**.
 
 If something doesn't work, open `/check` on your ROOMPLAY address and run the setup check.
 
@@ -20,7 +20,7 @@ If something doesn't work, open `/check` on your ROOMPLAY address and run the se
 
 - **Video format:** MP4 with H.264 video and AAC sound plays everywhere. MKV files don't work. HEVC (many iPhone recordings) plays on some devices only.
 - **Data use:** online, you upload the film once, and each person then downloads it once. On a PC, the film leaves your PC once per guest.
-- **Use headphones**, or the film will leak into your microphone.
+- **Everyone should use earphones.** On speaker, the film leaks into the microphone and others hear an echo, and some phones make the film sound muffled during voice.
 - **The remote:** the host always controls playback. Tap a person's seat to give them the remote as well. One person can hold it at a time.
 - **Use the same browser you opened the room with.** That browser is what proves you are the host.
 - **Privacy:** the address is public, but nobody gets into a room without its invite link, and nobody opens a room without your passcode.

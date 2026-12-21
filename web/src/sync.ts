@@ -1,8 +1,17 @@
 import { positionAt, type Playback } from "../../shared/protocol.ts";
 
+/** People apart hear no difference this small, so the sound is left alone. */
+const TOLERANCE = 0.2;
+/** Just after play or a jump, everyone is lined up more closely: first with a tiny skip or two, then by speed. */
+const START_TOLERANCE = 0.06;
+const START_MS = 8_000;
+const SKIP_FROM = 0.1;
+const MAX_SKIPS = 3;
+
 /**
  * Keeps one <video> at the position the server says.
- * Small drift is closed by playing slightly faster or slower, which nobody notices.
+ * Small drift is closed by playing 2% faster or slower. The pitch moves with it, by a third of a semitone:
+ * keeping the pitch fixed instead makes browsers stretch the sound, which is heard as a hollow echo.
  * A jump is used only when someone is far off, because each jump may mean loading again.
  */
 export class VideoSync {
@@ -10,6 +19,11 @@ export class VideoSync {
   private timer = 0;
   /** Seconds the last jump took to load. The next jump aims that far ahead. */
   private lead = 0.3;
+  private startedAt = 0;
+  private skips = 0;
+  /** How far ahead a skip must aim to land in step. Learned from each skip, since it differs per phone. */
+  private skipLead = 0.05;
+  private skipped = false;
   private jump: { started: number; ahead: boolean } | null = null;
   private video: HTMLVideoElement;
   private duration: number;
@@ -21,6 +35,7 @@ export class VideoSync {
     this.duration = duration;
     this.now = now;
     this.onBlocked = onBlocked;
+    video.preservesPitch = false;
     this.timer = window.setInterval(() => this.tick(), 400);
   }
 
@@ -32,10 +47,17 @@ export class VideoSync {
     const { playing, position, at } = this.playback;
     if (playback.playing === playing && playback.position === position && playback.at === at) return;
     this.playback = playback;
+    this.settle();
     this.jump = null;
     const wait = playback.at - this.now();
     if (playback.playing && wait > 0) window.setTimeout(() => this.tick(), wait);
     this.tick(true);
+  }
+
+  private settle() {
+    this.startedAt = performance.now();
+    this.skips = 0;
+    this.skipped = false;
   }
 
   /** Where the video should be now, in seconds. */
@@ -74,10 +96,26 @@ export class VideoSync {
     if (video.readyState < 3 || video.seeking || this.jump) return;
 
     const off = Math.abs(drift);
-    if (off > 4 || (off > 1 && this.isLoaded(target))) return this.jumpTo(target);
+    if (off > 3 || (off > 1 && this.isLoaded(target))) {
+      this.settle();
+      return this.jumpTo(target);
+    }
+    if (this.skipped) {
+      this.skipped = false;
+      this.skipLead = Math.min(0.5, Math.max(0, this.skipLead - drift));
+    }
+    const starting = performance.now() - this.startedAt < START_MS;
+    if (starting && off > SKIP_FROM && this.skips < MAX_SKIPS && this.isLoaded(target)) {
+      this.skips++;
+      this.skipped = true;
+      video.playbackRate = 1;
+      video.currentTime = Math.min(this.duration, target + this.skipLead);
+      return;
+    }
     const correcting = video.playbackRate !== 1;
-    const rate = off < (correcting ? 0.03 : 0.08) ? 1 : 1 - Math.sign(drift) * Math.min(0.1, Math.max(0.02, off * 0.4));
-    if (Math.abs(video.playbackRate - rate) > 0.005) video.playbackRate = rate;
+    const allowed = correcting ? 0.03 : starting ? START_TOLERANCE : TOLERANCE;
+    const rate = off < allowed ? 1 : drift > 0 ? 0.98 : 1.02;
+    if (video.playbackRate !== rate) video.playbackRate = rate;
   }
 
   /** Browsers block sound until the person has tapped the page once. */

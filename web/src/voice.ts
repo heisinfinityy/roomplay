@@ -33,10 +33,16 @@ export class Voice {
     this.send = send;
   }
 
-  async join(iceServers: RTCIceServer[]) {
+  /**
+   * With earphones nothing leaks into the microphone, so the sound clean-up is turned off. That matters on phones:
+   * asking for it can switch the whole phone to call mode, which makes the film quiet and muffled.
+   */
+  async join(iceServers: RTCIceServer[], earphones: boolean) {
     this.iceServers = iceServers;
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: !earphones, noiseSuppression: !earphones, autoGainControl: !earphones },
+      });
       const context = new AudioContext();
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;

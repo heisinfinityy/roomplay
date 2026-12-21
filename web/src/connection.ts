@@ -32,7 +32,8 @@ export class RoomConnection {
     this.open();
   }
 
-  /** The server's clock now, in ms. Follows the quickest recent reply, which has the least delay in it. */
+  /** The server's clock now, in ms. Follows the quickest reply of the last ten minutes, which has the least delay in it.
+   * A long memory matters on mobile data: a clock that keeps moving would keep adjusting the film. */
   serverNow() {
     const best = this.samples.reduce<{ offset: number; trip: number } | null>((a, b) => (!a || b.trip < a.trip ? b : a), null);
     return best ? performance.now() + best.offset : Date.now();
@@ -69,7 +70,7 @@ export class RoomConnection {
       if (m.t === "pong") {
         const received = performance.now();
         const trip = received - m.sent;
-        this.samples = [...this.samples.slice(-11), { trip, offset: m.now + trip / 2 - received }];
+        this.samples = [...this.samples.slice(-59), { trip, offset: m.now + trip / 2 - received }];
       } else if (m.t === "room") this.on.onRoom(m.room);
       else if (m.t === "signal") this.on.onSignal(m.from, m.signal);
       else this.on.onError(m.message);

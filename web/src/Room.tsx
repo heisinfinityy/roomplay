@@ -109,12 +109,12 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     note: !m.online ? "Away" : m.buffering ? "Loading…" : unreachable.has(m.id) ? "No voice link" : m.inVoice ? (m.muted ? "Muted" : "In voice") : undefined,
   }));
 
-  async function joinVoice() {
+  async function joinVoice(earphones: boolean) {
     try {
       const { iceServers } = await api<{ iceServers: RTCIceServer[] }>("GET", `/rooms/${roomId}/ice`);
       const v = voice.current;
       if (!v || v.joined) return;
-      await v.join(iceServers);
+      await v.join(iceServers, earphones);
       v.setVolume(voiceVolume);
       if (v.listenOnly) setNotice("No microphone available, so you can only listen. Allow the microphone in your browser, then join voice again.");
       report();
@@ -256,7 +256,10 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
             </label>
           </>
         ) : (
-          <button className="button" onClick={() => void joinVoice()}><Icon name="mic" /> Join voice</button>
+          <>
+            <button className="button" onClick={() => void joinVoice(true)}><Icon name="mic" /> Talk with earphones</button>
+            <button className="button quiet" onClick={() => void joinVoice(false)}>Talk on speaker</button>
+          </>
         )}
         {canControl && video?.ready && <button className="button quiet push" onClick={() => picker.current?.click()}>Change video</button>}
       </footer>
