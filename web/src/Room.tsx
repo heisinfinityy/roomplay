@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_KEPT, type ChatMessage, type RoomView } from "../../shared/protocol.ts";
 import { api, keepAwake, readDuration, sendSubtitles, uploadVideo } from "./api.ts";
+import { timeLeft } from "./ui.tsx";
 import { Chat } from "./Chat.tsx";
 import { RoomConnection } from "./connection.ts";
 import { Icon } from "./Icon.tsx";
@@ -11,10 +12,6 @@ import { Voice } from "./voice.ts";
 
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 
-function timeLeft(ms: number) {
-  const minutes = Math.max(0, Math.ceil(ms / 60_000));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}\u00a0h ${minutes % 60}\u00a0min` : `${minutes}\u00a0min`;
-}
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Try again.");
 
 export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string) => void }) {
@@ -201,6 +198,20 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
     await api("DELETE", `/rooms/${roomId}/subtitles`).catch((error) => setNotice(messageOf(error)));
   }
 
+  async function addGuest(username: string) {
+    try {
+      await api("POST", `/rooms/${roomId}/guests`, { username });
+      setNotice(`@${username.replace(/^@/, "").toLowerCase()} can now come in from their room list.`);
+      return true;
+    } catch (error) {
+      setNotice(messageOf(error));
+      return false;
+    }
+  }
+  async function removeGuest(username: string) {
+    await api("DELETE", `/rooms/${roomId}/guests/${username}`).catch((error) => setNotice(messageOf(error)));
+  }
+
   async function copyInvite() {
     try {
       await navigator.clipboard.writeText(inviteLink);
@@ -223,8 +234,8 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
   return (
     <main className={dimmed ? "room dimmed" : "room"}>
       <header>
-        <strong className="wordmark">ROOMPLAY</strong>
-        <span className="closing">Closes in {timeLeft(room.expiresAt - now)}</span>
+        <a className="wordmark" href="/" aria-label="ROOMPLAY home">ROOMPLAY</a>
+        <span className="closing"><strong className="room-title">{room.title}</strong> <span>closes in {timeLeft(room.expiresAt - now)}</span></span>
         {host && <button className="button" onClick={() => setInviting(!inviting)} aria-expanded={inviting}>Invite</button>}
         <button className="button quiet" onClick={() => void finish()}>{host ? "End room" : "Leave"}</button>
         {inviting && host && (
@@ -242,6 +253,25 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
                 <button className="button quiet" onClick={() => void navigator.share({ title: "Watch with me on ROOMPLAY", url: inviteLink }).then(() => setInviting(false), () => {})}>Share</button>
               )}
             </div>
+            <form className="row add-guest" onSubmit={(e) => {
+              e.preventDefault();
+              const box = e.currentTarget.elements.namedItem("username") as HTMLInputElement;
+              void addGuest(box.value.trim()).then((ok) => { if (ok) box.value = ""; });
+            }}>
+              <label htmlFor="guest-name">Or add someone with a ROOMPLAY account</label>
+              <input id="guest-name" name="username" placeholder="@username" required autoComplete="off" autoCapitalize="none" spellCheck={false} />
+              <button className="button quiet">Add</button>
+            </form>
+            {!!room.guests?.length && (
+              <ul className="guests" aria-label="Added by username">
+                {room.guests.map((g) => (
+                  <li key={g.username}>
+                    <span>{g.name} <span className="quiet-text">@{g.username}</span></span>
+                    <button className="icon" onClick={() => void removeGuest(g.username)} aria-label={`Take away @${g.username}’s access`}><Icon name="close" /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
       </header>

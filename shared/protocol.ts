@@ -9,6 +9,38 @@ export const CHAT_KEPT = 200;
 export const CHUNK_BYTES = 8 * 1024 * 1024;
 /** How much of the start of a file is enough to recognise its type. */
 export const HEAD_BYTES = 64;
+export const MAX_TITLE_LENGTH = 60;
+export const MIN_PASSWORD_LENGTH = 8;
+/** Letters, digits, dots and underscores, starting with a letter or digit. */
+export const USERNAME = /^[a-z0-9][a-z0-9_.]{2,19}$/;
+export const ROOM_HOURS = [3, 6, 12, 24];
+
+export interface AccountView {
+  username: string;
+  name: string;
+  /** The person who runs this site: they make invite codes. */
+  owner: boolean;
+}
+export interface RoomSummary {
+  id: string;
+  title: string;
+  hostName: string;
+  yours: boolean;
+  expiresAt: number;
+  people: number;
+  online: number;
+  film: string | null;
+}
+export interface Me {
+  account: AccountView;
+  rooms: RoomSummary[];
+  roomLimit: number | null;
+  maxRoomHours: number;
+}
+export interface AdminView {
+  codes: { code: string; usesLeft: number; used: number; createdAt: number }[];
+  accounts: { username: string; name: string; owner: boolean; createdAt: number; rooms: number }[];
+}
 
 export interface Playback {
   playing: boolean;
@@ -39,6 +71,7 @@ export interface VideoInfo {
 
 export interface RoomView {
   id: string;
+  title: string;
   you: string;
   hostId: string;
   /** The one member, besides the host, who may control playback. */
@@ -51,6 +84,8 @@ export interface RoomView {
   inviteKey?: string;
   /** The address guests should use, if the server knows it. Only sent to the host. */
   publicUrl?: string;
+  /** People the host added by username. Only sent to the host. */
+  guests?: { username: string; name: string }[];
 }
 
 export interface ChatMessage {

@@ -32,11 +32,11 @@ export function sameOrigin(req: IncomingMessage, required: boolean, site: string
   }
 }
 
-export function cleanName(raw: unknown): string | null {
+export function cleanName(raw: unknown, max = MAX_NAME_LENGTH): string | null {
   if (typeof raw !== "string") return null;
   // Control and direction-changing characters could disguise one name as another.
   const name = raw.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim();
-  return name && [...name].length <= MAX_NAME_LENGTH ? name : null;
+  return name && [...name].length <= max ? name : null;
 }
 
 export function cleanChat(raw: unknown): string | null {

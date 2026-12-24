@@ -60,7 +60,7 @@ Create an empty **private** repository named `roomplay` at https://github.com/ne
 
 Leave out all three `TURN` lines if you skipped step 2.
 
-5. Create the service. When it is live, open `https://YOUR-NAME.onrender.com/check` and run the check with your passcode.
+5. Create the service. When it is live, open `https://YOUR-NAME.onrender.com/check` and run the check with your passcode. Then tap **Sign up** on the home page and use the passcode as the invite code: that makes your owner account.
 
 If the deploy fails, its log ends with a line starting "ROOMPLAY can't start", which names the setting to fix.
 
@@ -114,13 +114,13 @@ All are optional and go in the `.env` file next to the `.bat` files. The server 
 | --- | --- | --- |
 | `METERED_DOMAIN` | No | Your Metered address |
 | `METERED_API_KEY` | **Yes** | Fetches relay logins |
-| `HOST_PASSCODE` | **Yes** | Your own passcode for opening rooms. Otherwise one is made in `data/host-passcode.txt` |
+| `HOST_PASSCODE` | **Yes** | Your own passcode: sign up with it to get the owner's account. Otherwise one is made in `data/host-passcode.txt` |
 | `TURN_URLS`, `TURN_USERNAME` | No | Any other relay |
 | `TURN_CREDENTIAL` | **Yes** | Password for that relay |
 | `CLOUDFLARE_TURN_KEY_ID` | No | Cloudflare relay, not recommended: it can bill |
 | `CLOUDFLARE_TURN_API_TOKEN` | **Yes** | The same |
 | `STUN_URLS` | No | Servers that help direct voice connect |
-| `PORT`, `DATA_DIR`, `MAX_UPLOAD_MB`, `MAX_ROOM_HOURS` | No | Basic settings |
+| `PORT`, `DATA_DIR`, `MAX_UPLOAD_MB`, `MAX_ROOM_HOURS`, `ROOMS_PER_ACCOUNT` | No | Basic settings |
 | `HOST`, `TRUST_PROXY` | No | Only for hosting elsewhere |
 
 Browsers do receive a relay *login*, because they connect to the relay themselves. Only people inside a room can get it.

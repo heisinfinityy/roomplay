@@ -1,128 +1,86 @@
 import "@fontsource-variable/bricolage-grotesque/wdth.css";
 import "./style.css";
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { MAX_NAME_LENGTH } from "../../shared/protocol.ts";
-import { api, ApiError } from "./api.ts";
+import { MAX_NAME_LENGTH, type Me } from "../../shared/protocol.ts";
+import { AccountPage } from "./AccountPage.tsx";
+import { Recover, SignIn, SignUp } from "./Auth.tsx";
 import { Check } from "./Check.tsx";
+import { Dashboard, Landing } from "./Home.tsx";
 import { Room } from "./Room.tsx";
 import { Seats } from "./Seats.tsx";
+import { api, ApiError, Field, Problem, Site, useMe, useSubmit, Waiting } from "./ui.tsx";
 
 const savedName = () => { try { return localStorage.getItem("name") ?? ""; } catch { return ""; } };
 const saveName = (name: string) => { try { localStorage.setItem("name", name); } catch { /* Private browsing. */ } };
-
 // An installed app has no address bar, so the home page must lead back to the room.
-const LAST_ROOM = "room";
-const rememberRoom = (id: string | null) => { try { if (id) localStorage.setItem(LAST_ROOM, id); else localStorage.removeItem(LAST_ROOM); } catch { /* Private browsing. */ } };
-const lastRoom = () => { try { return localStorage.getItem(LAST_ROOM); } catch { return null; } };
-
-/** Chrome's offer to install the page as an app. It arrives early and only once, so it is caught here and kept. */
-interface InstallOffer extends Event { prompt(): Promise<unknown> }
-let installOffer: InstallOffer | null = null;
-window.addEventListener("beforeinstallprompt", (e) => {
-  e.preventDefault();
-  installOffer = e as InstallOffer;
-  window.dispatchEvent(new Event("installable"));
-});
-
-function BackToRoom() {
-  const [open, setOpen] = useState<string | null>(null);
-  useEffect(() => {
-    const id = lastRoom();
-    if (!id || !/^[\w-]+$/.test(id)) return;
-    api("GET", `/rooms/${id}/me`).then(
-      () => setOpen(id),
-      (error: ApiError) => { if (error.status === 401 || error.status === 404) rememberRoom(null); },
-    );
-  }, []);
-  return open && <p className="back"><span>Your room is still open.</span><a className="button" href={`/r/${open}`}>Go back in</a></p>;
-}
-
-function InstallButton() {
-  const [offer, setOffer] = useState(installOffer);
-  useEffect(() => {
-    const show = () => setOffer(installOffer);
-    window.addEventListener("installable", show);
-    return () => window.removeEventListener("installable", show);
-  }, []);
-  if (!offer) return null;
-  // Each offer works once.
-  return <button type="button" className="button quiet" onClick={() => { void offer.prompt(); installOffer = null; setOffer(null); }}>Install as an app</button>;
-}
-
-/** A form beside the seat row; the name appears on its seat while it is typed. */
-function Entrance({ title, action, taken, submit, children, top, bottom }: { top?: ReactNode; bottom?: ReactNode; title: string; action: string; taken: number; submit: (name: string, form: FormData) => Promise<void>; children?: ReactNode }) {
-  const [name, setName] = useState(savedName);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function send(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      saveName(name.trim());
-      await submit(name, new FormData(e.currentTarget));
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Something went wrong. Try again.");
-      setBusy(false);
-    }
+const rememberRoom = (id: string) => { try { localStorage.setItem("room", id); } catch { /* Private browsing. */ } };
+/** The invite key, kept for this tab while someone signs in first. */
+const keptKey = (roomId: string, key?: string) => {
+  try {
+    if (key) sessionStorage.setItem(`key:${roomId}`, key);
+    return sessionStorage.getItem(`key:${roomId}`) ?? "";
+  } catch {
+    return key ?? "";
   }
-  const others = Array.from({ length: taken }, () => ({ id: "host", name: "Host", remote: true }));
-  return (
-    <main className="page">
-      <strong className="wordmark">ROOMPLAY</strong>
-      {top}
-      <h1>{title}</h1>
-      <Seats seats={[...others, { id: "you", name: name.trim() || "You", remote: taken === 0 }]} />
-      <form onSubmit={(e) => void send(e)}>
-        <label>Your name<input value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME_LENGTH} required autoComplete="nickname" /></label>
-        {children}
-        <button className="button" disabled={busy}>{action}</button>
-        {error && <p className="error" role="alert">{error}</p>}
-      </form>
-      {bottom}
-    </main>
-  );
-}
+};
 
-function Home() {
+/** Someone at the door of a room, with the invite link. */
+function Door({ roomId, inviteKey, me, enter }: { roomId: string; inviteKey: string; me: Me | null; enter: () => void }) {
+  const [name, setName] = useState(me?.account.name ?? savedName());
+  const form = useSubmit(async () => {
+    saveName(name.trim());
+    await api("POST", `/rooms/${roomId}/join`, { inviteKey, name });
+    enter();
+  });
+  const signIn = () => {
+    keptKey(roomId, inviteKey);
+    location.assign(`/signin?next=${encodeURIComponent(`/r/${roomId}`)}`);
+  };
   return (
-    <Entrance
-      title="Open a room and watch together"
-      top={<BackToRoom />}
-      bottom={<InstallButton />}
-      action="Open room"
-      taken={0}
-      submit={async (name, form) => {
-        const { roomId } = await api<{ roomId: string }>("POST", "/rooms", { name, hours: Number(form.get("hours")), passcode: form.get("passcode") });
-        location.assign(`/r/${roomId}`);
-      }}
-    >
-      <label>
-        Delete everything after
-        <select name="hours" defaultValue="6">
-          {[3, 6, 12, 24].map((h) => <option key={h} value={h}>{h} hours</option>)}
-        </select>
-      </label>
-      <label>Host passcode<input name="passcode" type="password" required autoComplete="current-password" /></label>
-      <p className="hint">Only the host needs the passcode. Guests join with a link. <a href="/check">Check the setup</a></p>
-    </Entrance>
+    <Site account={me?.account ?? null}>
+      <h1>You’re invited. Take a seat.</h1>
+      <Seats seats={[{ id: "host", name: "Host", remote: true }, { id: "you", name: name.trim() || "You" }]} />
+      <form className="form" onSubmit={form.onSubmit}>
+        <Field label="Your name" value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME_LENGTH} required autoComplete="nickname"
+          hint={me ? `You’re signed in as @${me.account.username}, so this room will also be in your list.` : undefined} />
+        <button className="button" disabled={form.busy}>{form.busy ? "Joining…" : "Join room"}</button>
+        <Problem text={form.error} />
+      </form>
+      {!me && <p className="quiet-text">Have an account? <button className="linklike" onClick={signIn}>Sign in first</button> to keep this room in your list.</p>}
+    </Site>
   );
 }
 
 function RoomPage({ roomId }: { roomId: string }) {
   const [stage, setStage] = useState<"checking" | "door" | "inside">("checking");
   const [over, setOver] = useState("");
-  const [inviteKey] = useState(() => location.hash.slice(1));
+  const [me, setMe] = useState<Me | null>(null);
+  const [inviteKey] = useState(() => location.hash.slice(1) || keptKey(roomId));
 
   useEffect(() => {
-    api("GET", `/rooms/${roomId}/me`).then(
-      () => setStage("inside"),
-      (error: ApiError) => {
-        if (error.status === 401 && inviteKey) setStage("door");
-        else setOver(error.message);
-      },
-    );
+    (async () => {
+      try {
+        await api("GET", `/rooms/${roomId}/me`);
+        return setStage("inside");
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      }
+      const account = await api<Me>("GET", "/me").catch(() => null);
+      setMe(account);
+      // Signed in: your own rooms, and rooms you were added to by username, open straight away.
+      if (account && (!inviteKey || account.rooms.some((r) => r.id === roomId))) {
+        try {
+          await api("POST", `/rooms/${roomId}/join`, {});
+          return setStage("inside");
+        } catch (error) {
+          if (!inviteKey) throw error;
+        }
+      }
+      if (inviteKey) return setStage("door");
+      if (!account) location.assign(`/signin?next=${encodeURIComponent(`/r/${roomId}`)}`);
+      else throw new ApiError(403, "You aren’t invited to this room. Ask the host to add your username, or to send you the invite link.");
+    })().catch((error: Error) => setOver(error.message));
   }, [roomId, inviteKey]);
   useEffect(() => {
     // Once inside, the cookie is enough. The key shouldn't stay visible in the address bar.
@@ -133,22 +91,35 @@ function RoomPage({ roomId }: { roomId: string }) {
 
   if (over) {
     return (
-      <main className="page">
-        <strong className="wordmark">ROOMPLAY</strong>
+      <Site account={me?.account}>
         <h1>{over}</h1>
-        <p><a className="button" href="/">Open a new room</a></p>
-      </main>
+        <p><a className="button" href="/">{me ? "Back to your rooms" : "Go to the home page"}</a></p>
+      </Site>
     );
   }
-  if (stage === "checking") return <main className="page"><p>Finding the room…</p></main>;
+  if (stage === "checking") return <Site><p className="quiet-text">Finding the room…</p></Site>;
   if (stage === "inside") return <Room roomId={roomId} onOver={finish} />;
-  return (
-    <Entrance title="You’re invited. Take a seat." action="Join room" taken={1} submit={async (name) => {
-      await api("POST", `/rooms/${roomId}/join`, { inviteKey, name });
-      setStage("inside");
-    }} />
-  );
+  return <Door roomId={roomId} inviteKey={inviteKey} me={me} enter={() => setStage("inside")} />;
 }
 
-const roomId = /^\/r\/([\w-]+)\/?$/.exec(location.pathname)?.[1];
-createRoot(document.getElementById("root")!).render(roomId ? <RoomPage roomId={roomId} /> : location.pathname === "/check" ? <Check /> : <Home />);
+/** Pages that need to know who is signed in. */
+function Signed({ page }: { page: "home" | "account" | "signin" | "signup" | "recover" }) {
+  const { me, failed, reload } = useMe();
+  useEffect(() => {
+    // Signed in already: the sign-in pages have nothing to do.
+    if (me && page !== "home" && page !== "account") location.replace("/");
+    if (me === null && page === "account") location.replace("/signin?next=/account");
+  }, [me, page]);
+  if (me === undefined || (me && page !== "home" && page !== "account") || (me === null && page === "account")) return <Waiting failed={failed} retry={reload} />;
+  if (page === "home") return me ? <Dashboard me={me} /> : <Landing />;
+  if (page === "account") return <AccountPage me={me!} />;
+  return page === "signin" ? <SignIn /> : page === "signup" ? <SignUp /> : <Recover />;
+}
+
+const path = location.pathname.replace(/\/+$/, "") || "/";
+const roomId = /^\/r\/([\w-]+)$/.exec(path)?.[1];
+const pages = { "/": "home", "/account": "account", "/signin": "signin", "/signup": "signup", "/recover": "recover" } as const;
+const page = pages[path as keyof typeof pages];
+createRoot(document.getElementById("root")!).render(
+  roomId ? <RoomPage roomId={roomId} /> : path === "/check" ? <Check /> : page ? <Signed page={page} /> : <Site><h1>This page doesn’t exist.</h1><p><a className="button" href="/">Go to the home page</a></p></Site>,
+);

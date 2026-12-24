@@ -22,7 +22,7 @@ try {
   if (config.siteOrigin) console.log(`ROOMPLAY is running: ${config.siteOrigin}`);
   else {
     console.log(`\n  ROOMPLAY is running.\n\n  On this computer, open:  http://localhost:${config.port}`);
-    if (!process.env.HOST_PASSCODE) console.log(`  Host passcode:           ${config.hostPasscode}   (keep it private)`);
+    if (!process.env.HOST_PASSCODE) console.log(`  Host passcode:           ${config.hostPasscode}   (sign up with it to get the owner account; keep it private)`);
   }
   if (share) {
     console.log("\n  Getting a public address...");

@@ -17,6 +17,8 @@ export interface Config {
   hostPasscode: string;
   maxUploadBytes: number;
   maxRoomHours: number;
+  /** Open rooms each account may have at once. The owner has no limit. */
+  roomsPerAccount: number;
   /** Passed to Express "trust proxy": which proxies may state the visitor's real address. */
   trustProxy: string | number;
   /** A header in which the host's own network states the visitor's address. */
@@ -111,6 +113,7 @@ export function loadConfig(): Config {
     hostPasscode: loadPasscode(dataDir),
     maxUploadBytes: positiveNumber("MAX_UPLOAD_MB", 4096) * 1024 * 1024,
     maxRoomHours: positiveNumber("MAX_ROOM_HOURS", 24),
+    roomsPerAccount: positiveNumber("ROOMS_PER_ACCOUNT", 2),
     trustProxy: /^\d+$/.test(proxy) ? Number(proxy) : proxy,
     addressHeader: onRender ? "cf-connecting-ip" : null,
     stunUrls: list(process.env.STUN_URLS ?? "stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302"),

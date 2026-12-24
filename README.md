@@ -7,10 +7,19 @@ ROOMPLAY can run in two ways. `INFRASTRUCTURE_SETUP.md` has the steps for both.
 - **Online (phone only):** it runs on Render, and films are kept in a Tigris bucket. No PC is needed.
 - **On your PC:** open `SHARE-WINDOWS.bat`. Your PC must stay on, and films leave from your own internet.
 
+## Accounts
+
+People need an account to open rooms. Anyone can join a room with its invite link, without an account.
+
+- **You, the owner:** tap **Sign up** and type your host passcode as the invite code. That account is the owner's: it can make invite codes, see everyone who signed up, and run the setup check without the passcode.
+- **Invite codes:** in **Account**, tap **Make a code** and send its link. Each code works for 1, 5 or 20 people, then stops.
+- **Recovery codes:** everyone gets one when they sign up. It is the only way to reset a forgotten password. If someone loses it too, open **Account → People** and make them a new one.
+- **Limits:** each account can have 2 rooms open at once (the owner has no limit). All films share the 4.5 GB of free storage.
+
 ## Watch together
 
-1. Open your ROOMPLAY address, enter your name and the host passcode, and open a room.
-2. Tap **Invite**, copy the link and send it.
+1. Sign in, give the room a name and tap **Open room**.
+2. Tap **Invite**, copy the link and send it. Or type a friend's username: the room then appears in their list, and they come in without the link.
 3. Tap **Upload video**. Keep the page on screen until it finishes.
 4. Tap **Talk with earphones**, then play. Without earphones, use **Talk on speaker**.
 
@@ -30,8 +39,8 @@ If something doesn't work, open `/check` on your ROOMPLAY address and run the se
 - **Data use:** online, you upload the film once, and each person then downloads it once. On a PC, the film leaves your PC once per guest.
 - **Everyone should use earphones.** On speaker, the film leaks into the microphone and others hear an echo, and some phones make the film sound muffled during voice.
 - **The remote:** the host always controls playback. Tap a person's seat to give them the remote as well. One person can hold it at a time.
-- **Use the same browser you opened the room with.** That browser is what proves you are the host.
-- **Privacy:** the address is public, but nobody gets into a room without its invite link, and nobody opens a room without your passcode.
+- **On another phone,** sign in and open the room from your list. You get your seat back, host controls included.
+- **Privacy:** the address is public, but nobody gets into a room without its invite link or being added by username, and nobody opens a room without an account. Passwords are stored only as scrypt hashes.
 
 ## For developers
 

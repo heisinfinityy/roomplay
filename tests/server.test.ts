@@ -9,13 +9,14 @@ import { createApp } from "../server/app.ts";
 import type { Config } from "../server/config.ts";
 import { parseIceUrl } from "../server/stun.ts";
 import { toVtt } from "../server/subtitles.ts";
-import { positionAt, type ChatMessage, type RoomView, type ServerMessage } from "../shared/protocol.ts";
+import { positionAt, type AdminView, type ChatMessage, type Me, type RoomView, type ServerMessage } from "../shared/protocol.ts";
 
 const PASSCODE = "test-passcode";
+const PASSWORD = "popcorn and chips";
 const dataDir = mkdtempSync(join(tmpdir(), "roomplay-"));
 let clockShift = 0;
 const config: Config = {
-  host: "127.0.0.1", port: 0, dataDir, bucket: null, bucketLimitBytes: 0, siteOrigin: null, addressHeader: null, hostPasscode: PASSCODE, maxUploadBytes: 20 * 1024 * 1024, maxRoomHours: 24,
+  host: "127.0.0.1", port: 0, dataDir, bucket: null, bucketLimitBytes: 0, siteOrigin: null, addressHeader: null, hostPasscode: PASSCODE, maxUploadBytes: 20 * 1024 * 1024, maxRoomHours: 24, roomsPerAccount: 2,
   trustProxy: "loopback", stunUrls: ["stun:example.test"], turn: null, meteredTurn: null, cloudflareTurn: null, publicUrl: null, now: () => Date.now() + clockShift,
 };
 let app: ReturnType<typeof createApp>;
@@ -36,7 +37,12 @@ after(async () => {
 let visitor = 0;
 /** One person's browser: keeps cookies, and has its own address so rate limits don't mix between tests. */
 class Person {
-  cookie = "";
+  /** Cookies by name, as a browser keeps them. */
+  jar = new Map<string, string>();
+  get cookie() {
+    return [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  username = `user${visitor}`;
   ip = `10.0.${visitor >> 8}.${visitor++ & 255}`;
   view!: RoomView;
   roomId = "";
@@ -53,14 +59,24 @@ class Person {
       headers: { cookie: this.cookie, "x-forwarded-for": this.ip, ...(body && !raw ? { "content-type": "application/json" } : {}), ...headers },
       body: body === undefined ? undefined : raw ? Buffer.from(body as Uint8Array) : JSON.stringify(body),
     });
-    const set = res.headers.get("set-cookie");
-    if (set) this.cookie = set.split(";")[0]!;
+    for (const line of res.headers.getSetCookie()) {
+      const [name, value] = line.split(";")[0]!.split("=") as [string, string];
+      if (value) this.jar.set(name, value);
+      else this.jar.delete(name);
+    }
     return res;
+  }
+  roomCookie = () => this.jar.get(`rp_${this.roomId}`) ?? "";
+  async signUp(code = PASSCODE, name = "Host") {
+    const res = await this.call("POST", "/api/signup", { code, username: this.username, name, password: PASSWORD });
+    assert.equal(res.status, 201, await res.clone().text());
+    return (await res.json()) as Me & { recoveryCode: string };
   }
   room = (method: string, path = "", body?: unknown, headers?: Record<string, string>) => this.call(method, `/api/rooms/${this.roomId}${path}`, body, headers);
 
   async create(hours = 1) {
-    const res = await this.call("POST", "/api/rooms", { passcode: PASSCODE, name: "Host", hours });
+    if (!this.jar.has("rp_session")) await this.signUp();
+    const res = await this.call("POST", "/api/rooms", { title: "Film night", hours });
     assert.equal(res.status, 201);
     this.roomId = ((await res.json()) as { roomId: string }).roomId;
     await this.connect();
@@ -121,10 +137,11 @@ describe("getting in", () => {
     assert.deepEqual([res.status, await res.json()], [200, { ok: true, database: true, storage: true }]);
   });
 
-  test("opening a room needs the passcode, and guesses are limited", async () => {
+  test("opening a room needs an account; signing up needs a code, and guesses are limited", async () => {
     const p = new Person();
-    for (let i = 0; i < 10; i++) assert.equal((await p.call("POST", "/api/rooms", { passcode: "nope", name: "X", hours: 1 })).status, 401);
-    assert.equal((await p.call("POST", "/api/rooms", { passcode: PASSCODE, name: "X", hours: 1 })).status, 429);
+    assert.equal((await p.call("POST", "/api/rooms", { hours: 1 })).status, 401);
+    for (let i = 0; i < 10; i++) assert.equal((await p.call("POST", "/api/signup", { code: `nope${i}`, username: p.username, name: "X", password: PASSWORD })).status, 403);
+    assert.equal((await p.call("POST", "/api/signup", { code: PASSCODE, username: p.username, name: "X", password: PASSWORD })).status, 429);
   });
 
   test("the host's credential is only ever in an HttpOnly cookie", async () => {
@@ -133,7 +150,8 @@ describe("getting in", () => {
     const cookie = res.headers.get("set-cookie")!;
     assert.match(cookie, /HttpOnly/);
     assert.match(cookie, /SameSite=Strict/);
-    const secret = host.cookie.split(".")[1]!;
+    const secret = host.roomCookie().split(".")[1]!;
+    assert.ok(secret);
     const guest = await guestOf(host);
     for (const view of [host.view, guest.view]) assert.ok(!JSON.stringify(view).includes(secret));
     assert.equal(guest.view.inviteKey, undefined, "guests are not sent the invite key");
@@ -141,8 +159,9 @@ describe("getting in", () => {
 
   test("the cookie is marked Secure behind an HTTPS tunnel", async () => {
     const p = new Person();
-    const res = await p.call("POST", "/api/rooms", { passcode: PASSCODE, name: "X", hours: 1 }, { "x-forwarded-proto": "https" });
-    assert.match(res.headers.get("set-cookie")!, /Secure/);
+    const https = { "x-forwarded-proto": "https" };
+    assert.match((await p.call("POST", "/api/signup", { code: PASSCODE, username: p.username, name: "X", password: PASSWORD }, https)).headers.get("set-cookie")!, /Secure/);
+    assert.match((await p.call("POST", "/api/rooms", { hours: 1 }, https)).headers.get("set-cookie")!, /Secure/);
   });
 
   test("a wrong invite key is refused", async () => {
@@ -170,7 +189,7 @@ describe("getting in", () => {
     const [a, b] = [new Person(), new Person()];
     await a.create();
     await b.create();
-    const stolen = a.cookie.split("=")[1];
+    const stolen = a.roomCookie();
     const res = await a.call("GET", `/api/rooms/${b.roomId}/me`, undefined, { cookie: `rp_${b.roomId}=${stolen}` });
     assert.equal(res.status, 401);
   });
@@ -502,5 +521,189 @@ describe("ending", () => {
     await until(() => guest.closed === 4004);
     assert.equal((await guest.room("GET", "/me")).status, 404);
     assert.ok(!readdirSync(videoDir).includes(`${videoId}.video`));
+  });
+});
+
+describe("accounts", () => {
+  const signIn = (p: Person, username = p.username, password = PASSWORD) => p.call("POST", "/api/signin", { username, password });
+  const json = async <T>(res: Response) => (await res.json()) as T;
+  const newCode = async (owner: Person, uses = 1) => (await json<{ code: string }>(await owner.call("POST", "/api/admin/codes", { uses }))).code;
+
+  test("the owner signs up with the host passcode and hands out codes that run out", async () => {
+    const owner = new Person();
+    const { account, recoveryCode } = await owner.signUp();
+    assert.equal(account.owner, true);
+    assert.match(recoveryCode, /^[2-9A-Z]{4}(-[2-9A-Z]{4}){3}$/);
+    const code = await newCode(owner, 2);
+    const [a, b, c] = [new Person(), new Person(), new Person()];
+    assert.equal((await a.signUp(code.toLowerCase().replace("-", " "), "Ada")).account.owner, false, "case and spacing don't matter");
+    await b.signUp(code, "Bisi");
+    assert.equal((await c.call("POST", "/api/signup", { code, username: c.username, name: "C", password: PASSWORD })).status, 403);
+    assert.equal((await a.call("GET", "/api/admin")).status, 403, "only the owner sees codes and accounts");
+    assert.equal((await a.call("POST", "/api/admin/codes", { uses: 5 })).status, 403);
+    const admin = await json<AdminView>(await owner.call("GET", "/api/admin"));
+    assert.ok(!admin.codes.some((x) => x.code === code), "used-up codes leave the list");
+    assert.ok(["Ada", "Bisi"].every((n) => admin.accounts.some((x) => x.name === n)));
+  });
+
+  test("usernames are unique whatever the case, and weak or odd sign-ups are refused", async () => {
+    const owner = new Person();
+    await owner.signUp();
+    const p = new Person();
+    const tries = [
+      [{ username: owner.username.toUpperCase() }, 409],
+      [{ username: "ab" }, 400],
+      [{ username: "has space" }, 400],
+      [{ password: "short" }, 400],
+      [{ password: `my ${p.username} pass` }, 400],
+      [{ name: "" }, 400],
+    ] as const;
+    for (const [change, status] of tries) {
+      const res = await p.call("POST", "/api/signup", { code: PASSCODE, username: p.username, name: "P", password: PASSWORD, ...change });
+      assert.equal(res.status, status, JSON.stringify(change));
+    }
+    assert.equal(app.store.accountByName(p.username), undefined);
+  });
+
+  test("passwords are kept only as hashes; sign-in and sign-out", async () => {
+    const p = new Person();
+    await p.signUp();
+    const row = app.store.accountByName(p.username)!;
+    assert.ok(!JSON.stringify(row).includes(PASSWORD));
+    assert.match(row.password_hash, /^scrypt\$/);
+    const other = new Person();
+    assert.equal((await signIn(other, p.username, "wrong password")).status, 401);
+    assert.equal((await signIn(other, "nobody.here")).status, 401);
+    const ok = await signIn(other, ` ${p.username.toUpperCase()} `);
+    assert.equal(ok.status, 200);
+    const cookie = ok.headers.get("set-cookie")!;
+    for (const part of [/^rp_session=/, /HttpOnly/, /SameSite=Strict/, /Path=\//]) assert.match(cookie, part);
+    assert.equal((await json<Me>(await other.call("GET", "/api/me"))).account.username, p.username);
+    assert.equal((await other.call("POST", "/api/signout")).status, 200);
+    assert.equal((await other.call("GET", "/api/me")).status, 401);
+    assert.equal((await p.call("GET", "/api/me")).status, 200, "signing out one device leaves the other signed in");
+  });
+
+  test("the recovery code sets a new password once, and signs out everywhere else", async () => {
+    const p = new Person();
+    const { recoveryCode } = await p.signUp();
+    const q = new Person();
+    assert.equal((await q.call("POST", "/api/recover", { username: p.username, recoveryCode: "AAAA-BBBB-CCCC-DDDD", password: "brand new pass" })).status, 401);
+    const res = await q.call("POST", "/api/recover", { username: p.username, recoveryCode: recoveryCode.toLowerCase(), password: "brand new pass" });
+    assert.equal(res.status, 200);
+    assert.notEqual((await json<{ recoveryCode: string }>(res)).recoveryCode, recoveryCode);
+    assert.equal((await q.call("GET", "/api/me")).status, 200);
+    assert.equal((await p.call("GET", "/api/me")).status, 401, "the old sign-in is gone");
+    assert.equal((await signIn(new Person(), p.username)).status, 401, "the old password is gone");
+    assert.equal((await signIn(new Person(), p.username, "brand new pass")).status, 200);
+    assert.equal((await q.call("POST", "/api/recover", { username: p.username, recoveryCode, password: "another pass 1" })).status, 401, "a used code doesn't work again");
+  });
+
+  test("changing the password needs the old one and signs out other devices", async () => {
+    const p = new Person();
+    await p.signUp();
+    const phone = new Person();
+    assert.equal((await signIn(phone, p.username)).status, 200);
+    assert.equal((await p.call("POST", "/api/me/password", { current: "wrong one!", password: "fresh password" })).status, 401);
+    assert.equal((await p.call("POST", "/api/me/password", { current: PASSWORD, password: "fresh password" })).status, 200);
+    assert.equal((await p.call("GET", "/api/me")).status, 200);
+    assert.equal((await phone.call("GET", "/api/me")).status, 401);
+  });
+
+  test("each account keeps two rooms open at most; the owner has no limit", async () => {
+    const owner = new Person();
+    await owner.signUp();
+    const p = new Person();
+    await p.signUp(await newCode(owner), "Pat");
+    for (let i = 0; i < 2; i++) assert.equal((await p.call("POST", "/api/rooms", { title: `Room ${i}`, hours: 1 })).status, 201);
+    assert.equal((await p.call("POST", "/api/rooms", { hours: 1 })).status, 409);
+    for (let i = 0; i < 3; i++) assert.equal((await owner.call("POST", "/api/rooms", { hours: 1 })).status, 201);
+    const me = await json<Me>(await p.call("GET", "/api/me"));
+    assert.deepEqual(me.rooms.map((r) => [r.title, r.yours, r.hostName]), [["Room 0", true, "Pat"], ["Room 1", true, "Pat"]]);
+    assert.equal(me.roomLimit, 2);
+    assert.equal((await owner.call("POST", "/api/rooms", { title: "x".repeat(61), hours: 1 })).status, 400);
+  });
+
+  test("the host adds people by username; they get in without the link until removed", async () => {
+    const host = new Person();
+    await host.create();
+    const friend = new Person();
+    await friend.signUp(PASSCODE, "Friend");
+    friend.roomId = host.roomId;
+    assert.equal((await friend.room("POST", "/join", {})).status, 403, "not invited yet");
+    const stranger = await guestOf(host);
+    assert.equal((await stranger.room("POST", "/guests", { username: friend.username })).status, 403, "only the host adds people");
+    assert.equal((await host.room("POST", "/guests", { username: "no.such.person" })).status, 404);
+    assert.equal((await host.room("POST", "/guests", { username: `@${friend.username.toUpperCase()}` })).status, 201);
+    await until(() => host.view.guests?.some((g) => g.username === friend.username && g.name === "Friend") ?? false);
+    assert.equal(stranger.view.guests, undefined, "only the host sees who was added");
+    const list = await json<Me>(await friend.call("GET", "/api/me"));
+    assert.deepEqual(list.rooms.map((r) => [r.id, r.title, r.hostName, r.yours]), [[host.roomId, "Film night", "Host", false]]);
+    assert.equal((await friend.room("POST", "/join", {})).status, 201);
+    await friend.connect();
+    assert.equal(friend.me().name, "Friend");
+    host.send({ t: "remove", memberId: friend.view.you });
+    await until(() => friend.closed === 4003);
+    assert.equal((await friend.room("POST", "/join", {})).status, 403, "removed means not invited any more");
+    assert.equal((await json<Me>(await friend.call("GET", "/api/me"))).rooms.length, 0);
+  });
+
+  test("signed in on a second phone, the owner gets the host seat back", async () => {
+    const host = new Person();
+    await host.create();
+    const phone = new Person();
+    phone.username = host.username;
+    assert.equal((await signIn(phone)).status, 200);
+    assert.ok((await json<Me>(await phone.call("GET", "/api/me"))).rooms.some((r) => r.id === host.roomId && r.yours));
+    phone.roomId = host.roomId;
+    assert.equal((await phone.room("POST", "/join", {})).status, 201);
+    await phone.connect();
+    assert.equal(phone.view.you, phone.view.hostId);
+    assert.ok(phone.view.inviteKey);
+    await until(() => host.closed === 4001, "the first device hands over");
+  });
+
+  test("following a link while signed in puts the room in your list, under your name", async () => {
+    const host = new Person();
+    await host.create();
+    const p = new Person();
+    await p.signUp(PASSCODE, "Linked");
+    p.roomId = host.roomId;
+    assert.equal((await p.room("POST", "/join", { inviteKey: host.view.inviteKey })).status, 201);
+    await p.connect();
+    assert.equal(p.me().name, "Linked");
+    assert.ok((await json<Me>(await p.call("GET", "/api/me"))).rooms.some((r) => r.id === host.roomId && !r.yours));
+  });
+
+  test("deleting an account needs its password, and closes its rooms", async () => {
+    const host = new Person();
+    await host.create();
+    const guest = await guestOf(host);
+    assert.equal((await host.call("DELETE", "/api/me", { password: "not it at all" })).status, 401);
+    assert.equal((await host.call("DELETE", "/api/me", { password: PASSWORD })).status, 200);
+    await until(() => guest.closed === 4004);
+    assert.equal((await host.call("GET", "/api/me")).status, 401);
+    assert.equal(app.store.accountByName(host.username), undefined);
+  });
+
+  test("the owner can give someone a new recovery code, or remove them", async () => {
+    const owner = new Person();
+    await owner.signUp();
+    const p = new Person();
+    await p.signUp(await newCode(owner), "Lost");
+    assert.equal((await p.call("POST", `/api/admin/accounts/${owner.username}/recovery`)).status, 403);
+    const { recoveryCode } = await json<{ recoveryCode: string }>(await owner.call("POST", `/api/admin/accounts/${p.username}/recovery`));
+    assert.equal((await new Person().call("POST", "/api/recover", { username: p.username, recoveryCode, password: "found it again" })).status, 200);
+    assert.equal((await owner.call("DELETE", `/api/admin/accounts/${owner.username}`)).status, 409);
+    assert.equal((await owner.call("DELETE", `/api/admin/accounts/${p.username}`)).status, 200);
+    assert.equal(app.store.accountByName(p.username), undefined);
+  });
+
+  test("sign-ins survive a restart", async () => {
+    const p = new Person();
+    await p.signUp();
+    await app.close();
+    await start();
+    assert.equal((await p.call("GET", "/api/me")).status, 200);
   });
 });

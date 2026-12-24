@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { SetupReport } from "../../shared/protocol.ts";
 import { api } from "./api.ts";
+import { Field, Site, useMe } from "./ui.tsx";
 
 interface Line {
   name: string;
@@ -64,6 +65,8 @@ async function run(passcode: string, add: (line: Line) => void) {
 const WORD = { good: "Works", bad: "Problem", note: "Note" };
 
 export function Check() {
+  const { me } = useMe();
+  const owner = !!me?.account.owner;
   const [lines, setLines] = useState<Line[]>([]);
   const [busy, setBusy] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -71,7 +74,7 @@ export function Check() {
 
   async function start(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const passcode = String(new FormData(e.currentTarget).get("passcode"));
+    const passcode = String(new FormData(e.currentTarget).get("passcode") ?? "");
     setLines([]);
     setError("");
     setFinished(false);
@@ -87,11 +90,10 @@ export function Check() {
 
   const bad = lines.filter((l) => l.state === "bad").length;
   return (
-    <main className="page">
-      <a className="wordmark" href="/">ROOMPLAY</a>
+    <Site account={me === undefined ? undefined : (me?.account ?? null)}>
       <h1>Check the setup</h1>
-      <form onSubmit={(e) => void start(e)}>
-        <label>Host passcode<input name="passcode" type="password" required autoComplete="current-password" /></label>
+      <form className="form" onSubmit={(e) => void start(e)}>
+        {owner ? <p>You’re signed in as the owner, so no passcode is needed.</p> : <Field label="Host passcode" name="passcode" type="password" required autoComplete="current-password" />}
         <button className="button" disabled={busy}>{busy ? "Checking…" : "Run the check"}</button>
         {error && <p className="error" role="alert">{error}</p>}
       </form>
@@ -105,6 +107,6 @@ export function Check() {
         ))}
       </ul>
       {finished && <p>{bad ? "Fix the problems above, then run the check again." : <>Everything needed is working. <a href="/">Open a room</a></>}</p>}
-    </main>
+    </Site>
   );
 }

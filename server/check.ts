@@ -45,7 +45,7 @@ async function soon(condition: () => boolean, otherwise: string) {
 function checkDatabase(folder: string) {
   const [room, member] = [newToken(), newToken()];
   const first = new Store(folder);
-  first.addRoom(room, "key", member, Date.now() + 60_000, Date.now());
+  first.addRoom(room, "", "Check", "key", member, Date.now() + 60_000, Date.now());
   first.addMember(member, room, "Test", "hash", Date.now());
   must(first.room(room)?.host_id === member, "a saved record could not be read back");
   first.close();

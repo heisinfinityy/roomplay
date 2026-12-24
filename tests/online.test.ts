@@ -33,7 +33,7 @@ async function start() {
 before(async () => {
   bucketPort = await bucket.listen();
   config = {
-    host: "127.0.0.1", port: 0, dataDir: "/nonexistent", hostPasscode: "test-passcode", maxUploadBytes: 4e9, maxRoomHours: 24, trustProxy: 1,
+    host: "127.0.0.1", port: 0, dataDir: "/nonexistent", hostPasscode: "test-passcode", maxUploadBytes: 4e9, maxRoomHours: 24, roomsPerAccount: 2, trustProxy: 1,
     addressHeader: "cf-connecting-ip", siteOrigin: SITE, publicUrl: null, stunUrls: [], turn: null, meteredTurn: null, cloudflareTurn: null, now: () => Date.now() + clockShift,
     bucket: { endpoint: `http://localhost:${bucketPort}`, bucket: "films", region: "auto", accessKeyId: bucket.keyId, secretAccessKey: bucket.secret }, bucketLimitBytes: 40e6,
   };
@@ -47,7 +47,11 @@ after(async () => {
 
 let visitors = 0;
 class Person {
-  cookie = "";
+  jar = new Map<string, string>();
+  get cookie() {
+    return [...this.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  }
+  username = `person${visitors}`;
   roomId = "";
   view!: RoomView;
   ws!: WebSocket;
@@ -58,7 +62,11 @@ class Person {
       headers: { cookie: this.cookie, "cf-connecting-ip": this.ip, "x-forwarded-proto": "https", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    this.cookie = res.headers.get("set-cookie")?.split(";")[0] ?? this.cookie;
+    for (const line of res.headers.getSetCookie()) {
+      const [name, value] = line.split(";")[0]!.split("=") as [string, string];
+      if (value) this.jar.set(name, value);
+      else this.jar.delete(name);
+    }
     return res;
   };
   room = (method: string, path = "", body?: unknown) => this.call(method, `/api/rooms/${this.roomId}${path}`, body);
@@ -72,7 +80,11 @@ class Person {
     await until(() => !!this.view);
   }
   async create(hours = 2) {
-    const res = await this.call("POST", "/api/rooms", { passcode: "test-passcode", name: "Host", hours });
+    if (!this.jar.has("rp_session")) {
+      const signed = await this.call("POST", "/api/signup", { code: "test-passcode", username: this.username, name: "Host", password: "popcorn and chips" });
+      assert.equal(signed.status, 201);
+    }
+    const res = await this.call("POST", "/api/rooms", { hours });
     assert.equal(res.status, 201);
     assert.match(res.headers.get("set-cookie")!, /Secure/);
     this.roomId = ((await res.json()) as { roomId: string }).roomId;
@@ -208,6 +220,8 @@ test("after a restart everyone comes back to the same room, paused where the fil
   await start();
   await host.connect();
   await guest.connect();
+  assert.equal((await host.call("GET", "/api/me")).status, 200, "still signed in");
+  assert.equal(host.view.title, "Host’s room");
   assert.equal(host.view.playback.playing, false);
   assert.ok(Math.abs(host.view.playback.position - 160) < 1.5, `position ${host.view.playback.position}`);
   assert.equal(host.view.delegateId, guest.view.you);

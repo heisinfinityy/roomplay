@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { ClientMessage, Signal } from "../shared/protocol.ts";
+import { MAX_TITLE_LENGTH, type ClientMessage, type Me, type Signal } from "../shared/protocol.ts";
+import { Accounts, SESSION_COOKIE, SESSION_DAYS, viewOf } from "./accounts.ts";
 import { Backup } from "./backup.ts";
 import { BucketError } from "./bucket.ts";
 import type { Config } from "./config.ts";
@@ -12,6 +13,7 @@ import { iceServers } from "./ice.ts";
 import { Problem } from "./problem.ts";
 import { Rooms } from "./rooms.ts";
 import { cleanChat, cleanName, cookieName, RateLimiter, readCookie, sameOrigin, sameSecret } from "./security.ts";
+import type { AccountRow } from "./store.ts";
 import { setupReport } from "./setup.ts";
 import { BucketStorage, DiskStorage } from "./storage.ts";
 import { Store } from "./store.ts";
@@ -34,9 +36,13 @@ export function createApp(config: Config) {
   const backup = storage instanceof BucketStorage ? new Backup(store, storage.bucket, config.now) : null;
   const rooms = new Rooms(store, storage, config);
   const uploads = new Uploads(rooms, config);
+  const accounts = new Accounts(store, config);
   const passcodeTries = new RateLimiter(10, 10 * 60_000);
   const chatPace = new RateLimiter(10, 10_000);
   const joinTries = new RateLimiter(30, 10 * 60_000);
+  const signInTries = new RateLimiter(20, 10 * 60_000);
+  const nameTries = new RateLimiter(10, 10 * 60_000);
+  const signUpTries = new RateLimiter(10, 10 * 60_000);
 
   const app = express();
   app.disable("x-powered-by");
@@ -83,6 +89,126 @@ export function createApp(config: Config) {
     return { room: rooms.room(roomId), member };
   };
 
+  // ---- Accounts ----
+
+  const setSession = (req: Request, res: Response, token: string) =>
+    res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: req.secure, path: "/", maxAge: SESSION_DAYS * 86_400_000 });
+  const clearSession = (res: Response) => res.clearCookie(SESSION_COOKIE, { path: "/" });
+  /** The signed-in account, if any. A session that was renewed gets a fresh cookie. */
+  const accountOf = (req: Request, res: Response): AccountRow | null => {
+    const token = readCookie(req, SESSION_COOKIE);
+    const found = accounts.fromSession(token);
+    if (found?.renewed) setSession(req, res, token!);
+    return found?.account ?? null;
+  };
+  const requireAccount = (req: Request, res: Response) => {
+    const account = accountOf(req, res);
+    if (!account) throw new Problem(401, "Sign in first.");
+    return account;
+  };
+  const me = (account: AccountRow): Me => ({
+    account: viewOf(account),
+    rooms: rooms.listFor(account),
+    roomLimit: account.owner ? null : config.roomsPerAccount,
+    maxRoomHours: config.maxRoomHours,
+  });
+
+  api.get("/me", (req, res) => {
+    res.json(me(requireAccount(req, res)));
+  });
+
+  api.post("/signup", async (req, res) => {
+    if (!signUpTries.allow(address(req), config.now())) throw new Problem(429, "Too many tries. Wait ten minutes.");
+    const { account, recovery } = await accounts.signUp(req.body ?? {});
+    setSession(req, res, accounts.startSession(account));
+    res.status(201).json({ recoveryCode: recovery, ...me(account) });
+  });
+
+  api.post("/signin", async (req, res) => {
+    const { username, password } = req.body ?? {};
+    const name = typeof username === "string" ? username.trim().toLowerCase() : "";
+    if (!signInTries.allow(address(req), config.now()) || !nameTries.allow(name, config.now())) {
+      throw new Problem(429, "Too many tries. Wait ten minutes, or use your recovery code.");
+    }
+    const account = await accounts.signIn(username, password);
+    setSession(req, res, accounts.startSession(account));
+    res.json(me(account));
+  });
+
+  api.post("/recover", async (req, res) => {
+    if (!signUpTries.allow(address(req), config.now())) throw new Problem(429, "Too many tries. Wait ten minutes.");
+    const { username, recoveryCode, password } = req.body ?? {};
+    const { account, recovery } = await accounts.recover(username, recoveryCode, password);
+    setSession(req, res, accounts.startSession(account));
+    res.json({ recoveryCode: recovery, ...me(account) });
+  });
+
+  api.post("/signout", (req, res) => {
+    accounts.endSession(readCookie(req, SESSION_COOKIE));
+    clearSession(res).json({ ok: true });
+  });
+
+  api.patch("/me", (req, res) => {
+    const account = requireAccount(req, res);
+    accounts.rename(account, req.body?.name);
+    res.json(me(store.account(account.id)!));
+  });
+
+  api.post("/me/password", async (req, res) => {
+    const account = requireAccount(req, res);
+    if (!signInTries.allow(address(req), config.now())) throw new Problem(429, "Too many tries. Wait ten minutes.");
+    await accounts.changePassword(account, req.body?.current, req.body?.password, readCookie(req, SESSION_COOKIE));
+    res.json({ ok: true });
+  });
+
+  api.post("/me/recovery", async (req, res) => {
+    const account = requireAccount(req, res);
+    if (!signInTries.allow(address(req), config.now())) throw new Problem(429, "Too many tries. Wait ten minutes.");
+    await accounts.requirePassword(account, req.body?.password);
+    res.json({ recoveryCode: accounts.newRecovery(account) });
+  });
+
+  api.delete("/me", async (req, res) => {
+    const account = requireAccount(req, res);
+    if (!signInTries.allow(address(req), config.now())) throw new Problem(429, "Too many tries. Wait ten minutes.");
+    await accounts.requirePassword(account, req.body?.password);
+    await rooms.forget(account);
+    store.deleteAccount(account.id);
+    clearSession(res).json({ ok: true });
+  });
+
+  // The owner hands out codes, and can help someone who lost both password and recovery code.
+  const requireOwner = (req: Request, res: Response) => {
+    const account = requireAccount(req, res);
+    accounts.requireOwner(account);
+    return account;
+  };
+  api.get("/admin", (req, res) => {
+    requireOwner(req, res);
+    res.json(accounts.adminView());
+  });
+  api.post("/admin/codes", (req, res) => {
+    requireOwner(req, res);
+    res.status(201).json({ code: accounts.makeCode(req.body?.uses) });
+  });
+  api.delete("/admin/codes/:code", (req, res) => {
+    requireOwner(req, res);
+    accounts.deleteCode(String(req.params.code));
+    res.json({ ok: true });
+  });
+  api.post("/admin/accounts/:username/recovery", (req, res) => {
+    requireOwner(req, res);
+    res.json({ recoveryCode: accounts.newRecovery(accounts.byUsername(req.params.username)) });
+  });
+  api.delete("/admin/accounts/:username", async (req, res) => {
+    const owner = requireOwner(req, res);
+    const account = accounts.byUsername(req.params.username);
+    if (account.id === owner.id) throw new Problem(409, "Delete your own account from the Account section instead.");
+    await rooms.forget(account);
+    store.deleteAccount(account.id);
+    res.json({ ok: true });
+  });
+
   api.get("/health", (_req, res) => {
     const parts = { database: store.healthy(), storage: storage.healthy() };
     const ok = parts.database && parts.storage;
@@ -97,19 +223,20 @@ export function createApp(config: Config) {
   };
 
   api.post("/setup", async (req, res) => {
-    requirePasscode(req);
+    const account = accountOf(req, res);
+    if (!account?.owner) requirePasscode(req);
     res.json(await setupReport(config, storage));
   });
 
   api.post("/rooms", (req, res) => {
-    requirePasscode(req);
-    const { name, hours } = req.body;
-    const clean = cleanName(name);
-    if (!clean) throw new Problem(400, "Enter a name of up to 30 characters.");
+    const account = requireAccount(req, res);
+    const { title, hours } = req.body ?? {};
+    const clean = title === undefined || title === "" ? "" : cleanName(typeof title === "string" ? title.slice(0, MAX_TITLE_LENGTH * 2) : null, MAX_TITLE_LENGTH);
+    if (clean === null) throw new Problem(400, `Give the room a name of up to ${MAX_TITLE_LENGTH} characters, or leave it empty.`);
     if (typeof hours !== "number" || !(hours > 0) || hours > config.maxRoomHours) {
       throw new Problem(400, `A room can stay open for up to ${config.maxRoomHours} hours.`);
     }
-    const { roomId, cookie } = rooms.create(clean, hours);
+    const { roomId, cookie } = rooms.create(account, clean, hours);
     setCookie(req, res, roomId, cookie);
     res.status(201).json({ roomId });
   });
@@ -125,11 +252,29 @@ export function createApp(config: Config) {
     } catch (error) {
       if (!(error instanceof Problem) || error.status !== 401) throw error;
     }
-    const clean = cleanName(name);
+    const account = accountOf(req, res);
+    // Signed in without a link: their own rooms, and rooms they were added to by username.
+    if (account && typeof inviteKey !== "string") {
+      setCookie(req, res, roomId, rooms.enter(roomId, account));
+      return void res.status(201).json({ ok: true });
+    }
+    const clean = cleanName(name) ?? account?.name;
     if (!clean) throw new Problem(400, "Enter a name of up to 30 characters.");
     if (typeof inviteKey !== "string") throw new Problem(400, "This invite link is incomplete.");
-    setCookie(req, res, roomId, rooms.join(roomId, inviteKey, clean));
+    setCookie(req, res, roomId, rooms.join(roomId, inviteKey, clean, account));
     res.status(201).json({ ok: true });
+  });
+
+  api.post("/rooms/:roomId/guests", (req, res) => {
+    const { room, member } = who(req);
+    rooms.invite(room, member.id, accounts.byUsername(req.body?.username));
+    res.status(201).json({ ok: true });
+  });
+
+  api.delete("/rooms/:roomId/guests/:username", (req, res) => {
+    const { room, member } = who(req);
+    rooms.uninvite(room, member.id, accounts.byUsername(req.params.username));
+    res.json({ ok: true });
   });
 
   api.get("/rooms/:roomId/me", (req, res) => {
@@ -246,7 +391,7 @@ export function createApp(config: Config) {
   app.use("/assets", express.static(join(web, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }));
   // Only the built web app is in this folder. Its one dot-folder, .well-known, tells Android that the app belongs to this site.
   app.use(express.static(web, { index: false, dotfiles: "allow" }));
-  app.get(["/", "/check", "/r/:roomId"], (_req, res) => res.set("Cache-Control", "no-cache").sendFile("index.html", { root: web, cacheControl: false }));
+  app.get(["/", "/check", "/r/:roomId", "/signup", "/signin", "/recover", "/account"], (_req, res) => res.set("Cache-Control", "no-cache").sendFile("index.html", { root: web, cacheControl: false }));
 
   app.use((error: Error & { status?: number }, req: Request, res: Response, _next: NextFunction) => {
     if (res.headersSent || (req.destroyed && !req.complete)) return void res.destroy();
@@ -357,7 +502,7 @@ export function createApp(config: Config) {
       }
     }
   }, HEARTBEAT_MS);
-  const sweep = () => (backup?.keepPosition(rooms.isPlaying()), rooms.sweep()).catch((error) => console.error("Clean-up failed:", error));
+  const sweep = () => (backup?.keepPosition(rooms.isPlaying()), accounts.sweep(), rooms.sweep()).catch((error) => console.error("Clean-up failed:", error));
   const sweeper = setInterval(sweep, SWEEP_MS);
 
   return {
