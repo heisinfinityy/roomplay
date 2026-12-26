@@ -259,7 +259,8 @@ export function Room({ roomId, onOver }: { roomId: string; onOver: (why: string)
               void addGuest(box.value.trim()).then((ok) => { if (ok) box.value = ""; });
             }}>
               <label htmlFor="guest-name">Or add someone with a ROOMPLAY account</label>
-              <input id="guest-name" name="username" placeholder="@username" required autoComplete="off" autoCapitalize="none" spellCheck={false} />
+              <input id="guest-name" name="username" placeholder="@username" required autoComplete="off" autoCapitalize="none" spellCheck={false}
+                onFocus={(e) => { const box = e.currentTarget; setTimeout(() => box.scrollIntoView({ block: "nearest" }), 350); }} />
               <button className="button quiet">Add</button>
             </form>
             {!!room.guests?.length && (

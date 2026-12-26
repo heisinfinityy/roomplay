@@ -283,7 +283,9 @@ input[type="range"]:disabled { cursor: default; }
   .volume { display: none; }
 }
 /* While typing on a phone there is room for the film, the messages and the text box only. */
-:root[data-keyboard] .room header, :root[data-keyboard] .controls { display: none; }
+:root[data-keyboard] .controls { display: none; }
+/* The invite box hangs from the header, so the header stays while someone types in it. */
+:root[data-keyboard] .room header:not(:focus-within) { display: none; }
 :root[data-keyboard] .notice { top: 0.6rem; bottom: auto; }
 :root[data-keyboard] .side { padding-block: 0.5rem; }
 :root[data-keyboard] .chat { flex: 0 0 100%; }
