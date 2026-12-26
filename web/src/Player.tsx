@@ -41,6 +41,7 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
   const [silent, setSilent] = useState(false);
   const [subtitlesOn, setSubtitlesOn] = useState(true);
   const [full, setFull] = useState(false);
+  const [tall, setTall] = useState(false);
   const lastTap = useRef({ at: 0, side: 0 });
 
   const reportBuffering = useRef(onBuffering);
@@ -128,7 +129,7 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
 
   return (
     <div className="stage" ref={stage}>
-      <div className="screen" onPointerUp={tap}>
+      <div className={tall ? "screen tall" : "screen"} onPointerUp={tap}>
         <video
           key={video.id}
           ref={element}
@@ -137,7 +138,10 @@ export function Player({ room, video, connection, canControl, onBuffering, bubbl
           disablePictureInPicture
           preload="auto"
           onError={() => setBroken(true)}
-          onLoadedMetadata={() => sync.current?.tick(true)}
+          onLoadedMetadata={(e) => {
+            setTall(e.currentTarget.videoHeight > e.currentTarget.videoWidth);
+            sync.current?.tick(true);
+          }}
         >
           {subtitles && <track key={subtitles.id} kind="subtitles" label={subtitles.name} src={`/api/rooms/${room.id}/subtitles/${subtitles.id}`} default />}
         </video>

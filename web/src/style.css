@@ -188,9 +188,12 @@ button.chair:hover .cushion { background: #f8bdca; }
 .closing { margin-right: auto; min-width: 0; display: grid; font-size: 0.85rem; line-height: 1.25; color: var(--muted); }
 .room-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 700; color: var(--paper); }
 .stage { width: 100%; max-width: calc(var(--view, 100dvh) * 0.5 * 16 / 9); display: flex; flex-direction: column; background: #000; }
-.screen { position: relative; aspect-ratio: 16 / 9; background: #000; }
+/* The box keeps its own shape: the video fits inside it and never stretches it. */
+.screen { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
+/* A video filmed upright gets a taller box, but never more than about half the screen, so chat and voice stay in view. */
+.screen.tall { aspect-ratio: 4 / 5; max-height: calc(var(--view, 100dvh) * 0.45); }
 .screen { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-.screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.screen video { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .screen video::cue { font-family: "Bricolage Grotesque Variable", system-ui, sans-serif; font-size: clamp(0.95rem, 1.9vw, 1.6rem); line-height: 1.3; color: #fff; background: rgb(0 0 0 / 0.65); }
 .stage:fullscreen video::cue { font-size: clamp(1.15rem, 5vh, 2.8rem); }
 .screen.blank { display: grid; place-items: center; padding: 1.25rem; text-align: center; }
@@ -201,7 +204,7 @@ progress { width: min(20rem, 70vw); height: 0.7rem; accent-color: var(--velvet);
 button.overlay { cursor: pointer; }
 .overlay.soft { background: rgb(0 0 0 / 0.35); }
 .stage:fullscreen { max-width: none; }
-.stage:fullscreen .screen { flex: 1; min-height: 0; aspect-ratio: auto; }
+.stage:fullscreen .screen { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; }
 
 .controls { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.75rem; }
 .icon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 0.6rem; background: none; cursor: pointer; }
@@ -267,6 +270,7 @@ input[type="range"]:disabled { cursor: default; }
   .room header { grid-column: 1 / -1; }
   .film { container-type: size; align-items: center; }
   .stage { max-width: calc((100cqh - 4rem) * 16 / 9); }
+  .screen.tall { aspect-ratio: 16 / 9; max-height: none; }
   .chat { flex: 1 0 auto; }
   .chat ol { flex: 1 1 0px; height: auto; min-height: 9.5rem; }
   .room .seats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
